@@ -138,8 +138,9 @@ export default function EonmovDriverApp() {
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
         <form onSubmit={handleLogin} className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
           <div className="text-center">
-            <h1 className="text-2xl font-bold text-emerald-400 tracking-wide">EONMOV DRIVER OS</h1>
-            <p className="text-slate-400 text-sm mt-1">Biometric & Shift Dispatch Portal</p>
+            <img src="/logo.png" alt="EONMOV Logo" className="h-14 w-auto object-contain mx-auto mb-2" />
+            <h1 className="text-xl font-bold text-[#8CC80A] tracking-wide">EONMOV DRIVER OS</h1>
+            <p className="text-slate-400 text-xs mt-0.5">Biometric & Shift Dispatch Portal</p>
           </div>
 
           {alert && (
