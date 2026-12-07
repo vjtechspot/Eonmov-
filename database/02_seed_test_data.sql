@@ -54,16 +54,28 @@ BEGIN
         SELECT vehicle_id INTO v_vehicle_id FROM vehicles WHERE registration_number = 'KA-01-EV-9001';
     END IF;
 
-    -- 4. Seed Test Driver
+    -- 4. Seed Test Driver with Complete KYC & Emergency Contact
     INSERT INTO drivers (
         employee_code, full_name, phone_number, license_number,
-        license_expiry, home_hub_id, training_certified, joined_date
+        license_expiry, home_hub_id, training_certified, joined_date,
+        aadhaar_number, pan_number, emergency_contact_name,
+        emergency_contact_phone, emergency_contact_relation,
+        bank_account_number, bank_ifsc_code, kyc_status
     )
     VALUES (
         'DRV-BLR-001', 'Karthik Kumar', '9876543210', 'KA0120200012345',
-        '2032-12-31', v_hub_id, TRUE, '2026-09-15'
+        '2032-12-31', v_hub_id, TRUE, '2026-09-15',
+        '987654321012', 'ABCDE1234F', 'Suresh Kumar',
+        '9123456789', 'Father',
+        '5010023489123', 'HDFC0001234', 'Verified'
     )
-    ON CONFLICT (employee_code) DO UPDATE SET is_active = TRUE
+    ON CONFLICT (employee_code) DO UPDATE SET
+        aadhaar_number = EXCLUDED.aadhaar_number,
+        pan_number = EXCLUDED.pan_number,
+        emergency_contact_name = EXCLUDED.emergency_contact_name,
+        emergency_contact_phone = EXCLUDED.emergency_contact_phone,
+        emergency_contact_relation = EXCLUDED.emergency_contact_relation,
+        kyc_status = 'Verified'
     RETURNING driver_id INTO v_driver_id;
 
     IF v_driver_id IS NULL THEN

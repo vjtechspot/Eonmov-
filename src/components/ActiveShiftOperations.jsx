@@ -5,7 +5,6 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
   const [trips, setTrips] = useState([]);
   const [activeEpodTrip, setActiveEpodTrip] = useState(null);
 
-  const [otpInput, setOtpInput] = useState('');
   const [receiverName, setReceiverName] = useState('');
   const [actualKm, setActualKm] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -139,21 +138,19 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
 
     const { data, error } = await supabase.rpc('complete_trip_epod', {
       p_trip_id: activeEpodTrip.trip_id,
-      p_otp_entered: otpInput,
       p_receiver_name: receiverName,
       p_signature_base64: signatureDataUrl,
       p_actual_km: parseFloat(actualKm),
     });
 
     if (error || !data?.success) {
-      setStatusMsg({ type: 'error', text: data?.message || 'OTP verification failed.' });
+      setStatusMsg({ type: 'error', text: data?.message || 'Failed to complete delivery.' });
     } else {
       setStatusMsg({
         type: 'success',
         text: `Delivered! ${data.co2_saved_kg} kg CO2 avoided.`,
       });
       setActiveEpodTrip(null);
-      setOtpInput('');
       setReceiverName('');
       fetchShiftTrips();
     }
@@ -251,21 +248,6 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1 flex items-center gap-1">
-              <ShieldCheck size={14} className="text-emerald-400" /> Customer 4-Digit Delivery OTP
-            </label>
-            <input
-              type="text"
-              maxLength={6}
-              placeholder="Enter OTP from customer"
-              value={otpInput}
-              onChange={(e) => setOtpInput(e.target.value)}
-              required
-              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-center tracking-[0.5em] font-bold text-lg outline-none focus:border-emerald-400"
-            />
-          </div>
-
-          <div>
             <div className="flex justify-between items-center mb-1">
               <label className="text-xs text-slate-400 flex items-center gap-1">
                 <PenTool size={13} /> Receiver Signature
@@ -294,7 +276,7 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
             disabled={submitting}
             className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition"
           >
-            {submitting ? 'Verifying ePOD...' : 'Verify OTP & Complete Delivery'}
+            {submitting ? 'Verifying ePOD...' : 'Complete Delivery & Close ePOD'}
           </button>
         </form>
       ) : (

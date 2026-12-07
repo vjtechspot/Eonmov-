@@ -2,7 +2,7 @@
 
 Complete Smart Electric Commercial Fleet Operations Platform featuring:
 1. **Fleet & Admin Control Console** (`AdminControlConsole.jsx`): Real-time EV fleet status grid, live Eicher Pro X EV telemetry (SOC, Odometer, Speed, GPS), active locked shifts monitor, trip manifest dispatch, and ESG CO2 savings audit.
-2. **Driver App** (`DriverApp.jsx` & `ActiveShiftOperations.jsx`): Biometric/Employee Code shift login, atomic vehicle locking, live Eicher telemetry sync, and ePOD (Touch Signature + 4-Digit Customer OTP).
+2. **Driver App** (`DriverApp.jsx` & `ActiveShiftOperations.jsx`): Biometric/Employee Code shift login, atomic vehicle locking, live Eicher telemetry sync, and direct Touch Signature ePOD.
 
 ## Folder Structure
 ```text

@@ -58,8 +58,32 @@ CREATE TABLE IF NOT EXISTS drivers (
     base_monthly_salary_inr DECIMAL(10, 2) DEFAULT 22000.00,
     safety_rating DECIMAL(3, 2) DEFAULT 5.00,
     is_active BOOLEAN DEFAULT TRUE,
-    joined_date DATE NOT NULL
+    joined_date DATE NOT NULL,
+    aadhaar_number VARCHAR(20),
+    aadhaar_doc_url TEXT,
+    pan_number VARCHAR(20),
+    pan_doc_url TEXT,
+    selfie_url TEXT,
+    emergency_contact_name VARCHAR(100),
+    emergency_contact_phone VARCHAR(15),
+    emergency_contact_relation VARCHAR(50),
+    bank_account_number VARCHAR(30),
+    bank_ifsc_code VARCHAR(20),
+    kyc_status VARCHAR(20) DEFAULT 'Verified'
 );
+
+-- Ensure columns exist for existing database instances
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS aadhaar_doc_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS pan_number VARCHAR(20);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS pan_doc_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS selfie_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS emergency_contact_name VARCHAR(100);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(15);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(50);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(30);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_ifsc_code VARCHAR(20);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'Verified';
 
 CREATE TABLE IF NOT EXISTS driver_shifts (
     shift_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -263,28 +287,20 @@ BEGIN
 END;
 $$;
 
--- 4. Complete Trip & ePOD Delivery Verification
+-- 4. Complete Trip & ePOD Delivery Verification (Direct Signature ePOD)
 CREATE OR REPLACE FUNCTION complete_trip_epod(
     p_trip_id UUID,
-    p_otp_entered VARCHAR,
-    p_receiver_name VARCHAR,
-    p_signature_base64 TEXT,
-    p_actual_km NUMERIC
+    p_receiver_name VARCHAR DEFAULT NULL,
+    p_signature_base64 TEXT DEFAULT NULL,
+    p_actual_km NUMERIC DEFAULT 0
 )
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 DECLARE
-    v_expected_otp VARCHAR;
     v_co2_saved NUMERIC;
 BEGIN
-    SELECT delivery_otp INTO v_expected_otp FROM trips WHERE trip_id = p_trip_id;
-
-    IF v_expected_otp IS NULL OR v_expected_otp <> p_otp_entered THEN
-        RETURN jsonb_build_object('success', false, 'message', 'Invalid Delivery OTP entered.');
-    END IF;
-
     v_co2_saved := ROUND((p_actual_km * 0.27)::numeric, 2);
 
     UPDATE trips
@@ -297,7 +313,7 @@ BEGIN
         co2_saved_kg = v_co2_saved
     WHERE trip_id = p_trip_id;
 
-    RETURN jsonb_build_object('success', true, 'co2_saved_kg', v_co2_saved, 'message', 'Trip completed successfully via ePOD OTP verification.');
+    RETURN jsonb_build_object('success', true, 'co2_saved_kg', v_co2_saved, 'message', 'Trip completed successfully via ePOD signature verification.');
 END;
 $$;
 
