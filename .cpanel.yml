@@ -1,0 +1,7 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH_ADMIN=/home/voislhjp/admin.eonmov.com
+    - export DEPLOYPATH_DRIVER=/home/voislhjp/driver.eonmov.com
+    - /bin/cp -R dist/* $DEPLOYPATH_ADMIN
+    - /bin/cp -R dist/* $DEPLOYPATH_DRIVER
