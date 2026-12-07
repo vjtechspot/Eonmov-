@@ -5,6 +5,7 @@ import AdminControlConsole from './components/AdminControlConsole.jsx';
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
+  const hostname = window.location.hostname.toLowerCase();
 
   useEffect(() => {
     const handlePopState = () => setCurrentPath(window.location.pathname);
@@ -17,8 +18,11 @@ export default function App() {
     setCurrentPath(path);
   };
 
-  // Standalone Link 1: Admin Console (/admin)
-  if (currentPath.startsWith('/admin')) {
+  const isAdminPortal = hostname.includes('admin') || currentPath.startsWith('/admin');
+  const isDriverPortal = hostname.includes('driver') || currentPath.startsWith('/driver');
+
+  // Standalone Link 1: Admin Console (admin.eonmov.com or /admin)
+  if (isAdminPortal) {
     return (
       <div className="min-h-screen bg-slate-950 text-white">
         <header className="bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 py-2.5 flex justify-between items-center text-xs">
@@ -29,17 +33,19 @@ export default function App() {
               <span className="text-[10px] text-slate-400">Enterprise Control Console</span>
             </div>
           </div>
-          <button onClick={() => navigateTo('/')} className="text-slate-400 hover:text-white text-xs">
-            ← Switch App Portal
-          </button>
+          {!hostname.includes('admin') && (
+            <button onClick={() => navigateTo('/')} className="text-slate-400 hover:text-white text-xs">
+              ← Switch App Portal
+            </button>
+          )}
         </header>
         <AdminControlConsole />
       </div>
     );
   }
 
-  // Standalone Link 2: Driver App (/driver)
-  if (currentPath.startsWith('/driver')) {
+  // Standalone Link 2: Driver Mobile App OS (driver.eonmov.com or /driver)
+  if (isDriverPortal) {
     return (
       <div className="min-h-screen bg-slate-950 text-white">
         <header className="bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 py-2.5 flex justify-between items-center text-xs">
@@ -50,9 +56,11 @@ export default function App() {
               <span className="text-[10px] text-slate-400">Shift Dispatch & ePOD</span>
             </div>
           </div>
-          <button onClick={() => navigateTo('/')} className="text-slate-400 hover:text-white text-xs">
-            ← Switch App Portal
-          </button>
+          {!hostname.includes('driver') && (
+            <button onClick={() => navigateTo('/')} className="text-slate-400 hover:text-white text-xs">
+              ← Switch App Portal
+            </button>
+          )}
         </header>
         <EonmovDriverApp />
       </div>
