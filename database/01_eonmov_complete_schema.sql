@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS drivers (
     safety_rating DECIMAL(3, 2) DEFAULT 5.00,
     is_active BOOLEAN DEFAULT TRUE,
     joined_date DATE NOT NULL,
+    login_pin VARCHAR(10) DEFAULT '1234',
     aadhaar_number VARCHAR(20),
     aadhaar_doc_url TEXT,
     pan_number VARCHAR(20),
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS drivers (
 );
 
 -- Ensure columns exist for existing database instances
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS login_pin VARCHAR(10) DEFAULT '1234';
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS aadhaar_doc_url TEXT;
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS pan_number VARCHAR(20);

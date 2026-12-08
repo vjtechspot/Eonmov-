@@ -9,8 +9,8 @@ export default function EonmovDriverApp() {
   const [availableVehicles, setAvailableVehicles] = useState([]);
   const [selectedVehicle, setSelectedVehicle] = useState(null);
 
-  const [empCode, setEmpCode] = useState('');
   const [phone, setPhone] = useState('');
+  const [loginPin, setLoginPin] = useState('');
 
   const [batteryInput, setBatteryInput] = useState('95');
   const [odometerInput, setOdometerInput] = useState('');
@@ -24,16 +24,25 @@ export default function EonmovDriverApp() {
     setLoading(true);
     setAlert(null);
 
+    const cleanPhone = phone.trim();
+    const cleanPin = loginPin.trim();
+
     const { data, error } = await supabase
       .from('drivers')
       .select('*, hubs(hub_name, city)')
-      .eq('employee_code', empCode.trim().toUpperCase())
-      .eq('phone_number', phone.trim())
+      .eq('phone_number', cleanPhone)
       .eq('is_active', true)
-      .single();
+      .maybeSingle();
 
     if (error || !data) {
-      setAlert({ type: 'error', text: 'Invalid Employee Code or Phone Number.' });
+      setAlert({ type: 'error', text: 'Invalid Registered Mobile Number.' });
+      setLoading(false);
+      return;
+    }
+
+    const expectedPin = data.login_pin || '1234';
+    if (cleanPin !== expectedPin) {
+      setAlert({ type: 'error', text: 'Incorrect 4-Digit Password PIN.' });
       setLoading(false);
       return;
     }
@@ -150,26 +159,27 @@ export default function EonmovDriverApp() {
           )}
 
           <div>
-            <label className="block text-xs uppercase text-slate-400 mb-1">Employee Code</label>
-            <input
-              type="text"
-              placeholder="e.g., DRV-BLR-001"
-              value={empCode}
-              onChange={(e) => setEmpCode(e.target.value)}
-              required
-              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-emerald-400 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs uppercase text-slate-400 mb-1">Registered Mobile Number</label>
+            <label className="block text-xs uppercase text-slate-400 mb-1">Username (Registered Mobile Number)</label>
             <input
               type="tel"
               placeholder="e.g., 9876543210"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               required
-              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-emerald-400 outline-none"
+              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-[#8CC80A] outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase text-slate-400 mb-1">Password (4-Digit Driver PIN)</label>
+            <input
+              type="password"
+              maxLength={6}
+              placeholder="••••"
+              value={loginPin}
+              onChange={(e) => setLoginPin(e.target.value)}
+              required
+              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-[#8CC80A] outline-none text-lg font-bold tracking-[0.5em]"
             />
           </div>
 

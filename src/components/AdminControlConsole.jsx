@@ -33,6 +33,7 @@ export default function AdminControlConsole() {
     employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
     full_name: '',
     phone_number: '',
+    login_pin: '4829',
     license_number: '',
     license_expiry: '2030-12-31',
     home_hub_id: '',
@@ -138,6 +139,7 @@ export default function AdminControlConsole() {
         employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
         full_name: '',
         phone_number: '',
+        login_pin: '4829',
         license_number: '',
         license_expiry: '2030-12-31',
         home_hub_id: hubs[0]?.hub_id || '',
@@ -320,7 +322,7 @@ export default function AdminControlConsole() {
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Registered Mobile Number</label>
+                <label className="block text-xs text-slate-400 mb-1">Registered Mobile Number (Username)</label>
                 <input
                   type="tel"
                   placeholder="10-Digit Mobile"
@@ -328,6 +330,19 @@ export default function AdminControlConsole() {
                   onChange={(e) => setDriverForm({ ...driverForm, phone_number: e.target.value })}
                   required
                   className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-cyan-400 font-semibold mb-1">Driver 4-Digit Password PIN</label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder="e.g. 4829"
+                  value={driverForm.login_pin}
+                  onChange={(e) => setDriverForm({ ...driverForm, login_pin: e.target.value })}
+                  required
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold tracking-widest"
                 />
               </div>
 
@@ -881,7 +896,8 @@ export default function AdminControlConsole() {
                 <div>
                   <span className="text-xs text-cyan-400 font-bold">{selectedDriverKyc.employee_code}</span>
                   <h3 className="text-xl font-bold text-white">{selectedDriverKyc.full_name}</h3>
-                  <p className="text-xs text-slate-400">Phone: {selectedDriverKyc.phone_number}</p>
+                  <p className="text-xs text-slate-400">Username / Phone: <strong className="text-slate-200">{selectedDriverKyc.phone_number}</strong></p>
+                  <p className="text-xs text-slate-400">Password PIN: <strong className="text-cyan-300 font-bold tracking-widest">{selectedDriverKyc.login_pin || '4829'}</strong></p>
                 </div>
               </div>
               <button
