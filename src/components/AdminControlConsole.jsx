@@ -33,8 +33,24 @@ export default function AdminControlConsole() {
   const [cityFilter, setCityFilter] = useState('All');
   const [showNewManifest, setShowNewManifest] = useState(false);
   const [showNewDriver, setShowNewDriver] = useState(false);
+  const [showNewVehicle, setShowNewVehicle] = useState(false);
   const [selectedDriverKyc, setSelectedDriverKyc] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // New Vehicle Commissioning Form
+  const [vehicleForm, setVehicleForm] = useState({
+    registration_number: `KA-01-EV-900${Math.floor(2 + Math.random() * 9)}`,
+    oem_manufacturer: 'Eicher',
+    model_name: 'Pro X EV 10ft Container',
+    vehicle_category: '4W-SCV',
+    is_cold_chain: true,
+    battery_capacity_kwh: '32.00',
+    current_soh_percent: '100.00',
+    home_hub_id: '',
+    assigned_client_id: '',
+    status: 'Available',
+    commissioned_date: new Date().toISOString().split('T')[0],
+  });
 
   // New Driver Onboarding & KYC Form
   const [driverForm, setDriverForm] = useState({
@@ -131,6 +147,35 @@ export default function AdminControlConsole() {
 
     return () => supabase.removeChannel(channel);
   }, []);
+
+  const handleCreateVehicle = async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('vehicles').insert([
+      {
+        ...vehicleForm,
+        battery_capacity_kwh: parseFloat(vehicleForm.battery_capacity_kwh),
+        current_soh_percent: parseFloat(vehicleForm.current_soh_percent),
+      },
+    ]);
+
+    if (!error) {
+      setShowNewVehicle(false);
+      setVehicleForm({
+        registration_number: `KA-01-EV-900${Math.floor(2 + Math.random() * 9)}`,
+        oem_manufacturer: 'Eicher',
+        model_name: 'Pro X EV 10ft Container',
+        vehicle_category: '4W-SCV',
+        is_cold_chain: true,
+        battery_capacity_kwh: '32.00',
+        current_soh_percent: '100.00',
+        home_hub_id: hubs[0]?.hub_id || '',
+        assigned_client_id: clients[0]?.client_id || '',
+        status: 'Available',
+        commissioned_date: new Date().toISOString().split('T')[0],
+      });
+      loadDashboardData();
+    }
+  };
 
   const handleCreateDriver = async (e) => {
     e.preventDefault();
@@ -235,6 +280,13 @@ export default function AdminControlConsole() {
           </button>
 
           <button
+            onClick={() => setShowNewVehicle(!showNewVehicle)}
+            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+          >
+            <Truck size={15} /> Add EV Vehicle
+          </button>
+
+          <button
             onClick={() => setShowNewDriver(!showNewDriver)}
             className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
           >
@@ -290,6 +342,143 @@ export default function AdminControlConsole() {
           <p className="text-[11px] text-slate-400 mt-1">Tailpipe CO2 saved</p>
         </div>
       </div>
+
+      {/* Add / Commission New EV Vehicle Modal/Form */}
+      {showNewVehicle && (
+        <form onSubmit={handleCreateVehicle} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
+          <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+            <div>
+              <h3 className="font-bold text-amber-400 text-base">Commission New EV Commercial Vehicle</h3>
+              <p className="text-xs text-slate-400">Register Eicher, Tata, or OEM EV Truck & Assign Micro-Hub</p>
+            </div>
+            <button type="button" onClick={() => setShowNewVehicle(false)} className="text-xs text-slate-400 hover:text-white">
+              Close
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Registration Number</label>
+              <input
+                type="text"
+                placeholder="e.g., KA-01-EV-9002"
+                value={vehicleForm.registration_number}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, registration_number: e.target.value.toUpperCase() })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-bold uppercase"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">OEM Manufacturer</label>
+              <select
+                value={vehicleForm.oem_manufacturer}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, oem_manufacturer: e.target.value })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              >
+                <option value="Eicher">Eicher Motors</option>
+                <option value="Tata Motors">Tata Motors</option>
+                <option value="Mahindra">Mahindra Electric</option>
+                <option value="Euler Motors">Euler Motors</option>
+                <option value="Altigreen">Altigreen</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Model Name</label>
+              <input
+                type="text"
+                placeholder="e.g., Pro X EV 10ft Container"
+                value={vehicleForm.model_name}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, model_name: e.target.value })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Vehicle Category</label>
+              <select
+                value={vehicleForm.vehicle_category}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, vehicle_category: e.target.value })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              >
+                <option value="4W-SCV">4W SCV Commercial Container</option>
+                <option value="3W">3W Electric Auto Cargo</option>
+                <option value="4W-MDT">4W MDT Heavy Duty Truck</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Battery Capacity (kWh)</label>
+              <input
+                type="number"
+                step="0.1"
+                placeholder="32.00"
+                value={vehicleForm.battery_capacity_kwh}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, battery_capacity_kwh: e.target.value })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Assigned Home Micro-Hub</label>
+              <select
+                value={vehicleForm.home_hub_id}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, home_hub_id: e.target.value })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              >
+                <option value="">Select Home Micro-Hub</option>
+                {hubs.map((h) => (
+                  <option key={h.hub_id} value={h.hub_id}>
+                    {h.hub_name} ({h.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Assigned Enterprise Client</label>
+              <select
+                value={vehicleForm.assigned_client_id}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, assigned_client_id: e.target.value })}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              >
+                <option value="">Select Enterprise Client</option>
+                {clients.map((c) => (
+                  <option key={c.client_id} value={c.client_id}>
+                    {c.company_name} ({c.vertical})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Refrigerated Cold Chain Container?</label>
+              <select
+                value={vehicleForm.is_cold_chain ? 'true' : 'false'}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, is_cold_chain: e.target.value === 'true' })}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+              >
+                <option value="true">Yes - Cold Chain Refrigerator Equipped</option>
+                <option value="false">No - Standard Dry Cargo Container</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition"
+          >
+            Commission & Save EV Vehicle to Live Fleet
+          </button>
+        </form>
+      )}
 
       {/* Onboard New Driver Modal/Form */}
       {showNewDriver && (
