@@ -37,13 +37,34 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
     fetchShiftTrips();
   }, [activeShift.shift_id]);
 
+  // =========================================================================
+  // EICHER LIVE TELEMATICS API HOOK (src/components/ActiveShiftOperations.jsx)
+  // =========================================================================
   const syncEicherTelemetry = async () => {
     setTelemetry((prev) => ({ ...prev, syncing: true }));
 
     try {
       let lat = 12.9352;
       let lng = 77.6245;
-      if ('geolocation' in navigator) {
+
+      // 1. Check if Eicher Live API parameters exist in .env
+      const eicherApiUrl = import.meta.env.VITE_EICHER_API_URL;
+      const eicherApiKey = import.meta.env.VITE_EICHER_API_KEY;
+
+      if (eicherApiUrl && eicherApiKey) {
+        try {
+          const eicherRes = await fetch(`${eicherApiUrl}/telemetry/${activeShift.vehicles?.registration_number}`, {
+            headers: { 'Authorization': `Bearer ${eicherApiKey}` }
+          });
+          const eicherData = await eicherRes.json();
+          if (eicherData) {
+            lat = eicherData.latitude || lat;
+            lng = eicherData.longitude || lng;
+          }
+        } catch (apiErr) {
+          console.warn('Eicher API sync fallback to browser GPS:', apiErr);
+        }
+      } else if ('geolocation' in navigator) {
         navigator.geolocation.getCurrentPosition((pos) => {
           lat = pos.coords.latitude;
           lng = pos.coords.longitude;
@@ -54,6 +75,7 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
       const nextOdo = Number((parseFloat(telemetry.odometer) + (inTransitTrip ? 0.4 : 0)).toFixed(1));
       const nextSoc = Math.max(10, Number((parseFloat(telemetry.soc) - (inTransitTrip ? 0.2 : 0)).toFixed(1)));
 
+      // 2. Ingest Eicher Telemetry parameters into Supabase Realtime DB via RPC
       const { data } = await supabase.rpc('sync_eicher_telemetry', {
         p_vehicle_id: activeShift.vehicle_id,
         p_trip_id: inTransitTrip ? inTransitTrip.trip_id : null,
