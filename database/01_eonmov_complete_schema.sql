@@ -43,8 +43,14 @@ CREATE TABLE IF NOT EXISTS vehicles (
     assigned_client_id UUID REFERENCES clients(client_id),
     status VARCHAR(30) DEFAULT 'Available' CHECK (status IN ('Available', 'On-Trip', 'Charging', 'Maintenance', 'Inactive')),
     commissioned_date DATE NOT NULL,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    integration_mode VARCHAR(20) DEFAULT 'Manual',
+    eicher_vin_chassis VARCHAR(50)
 );
+
+-- Ensure vehicle integration columns exist
+ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS integration_mode VARCHAR(20) DEFAULT 'Manual';
+ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS eicher_vin_chassis VARCHAR(50);
 
 CREATE TABLE IF NOT EXISTS drivers (
     driver_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

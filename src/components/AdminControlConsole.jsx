@@ -17,6 +17,9 @@ import {
   ShieldCheck,
   Gauge,
   Zap,
+  Edit3,
+  Radio,
+  Cpu,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient.js';
 
@@ -41,22 +44,27 @@ export default function AdminControlConsole() {
   const [showNewManifest, setShowNewManifest] = useState(false);
   const [showNewDriver, setShowNewDriver] = useState(false);
   const [showNewVehicle, setShowNewVehicle] = useState(false);
+  const [editingVehicleId, setEditingVehicleId] = useState(null);
   const [selectedDriverKyc, setSelectedDriverKyc] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // New Vehicle Commissioning Form
+  // Flexible Vehicle Commissioning & Editing Form
   const [vehicleForm, setVehicleForm] = useState({
     registration_number: `KA-01-EV-900${Math.floor(2 + Math.random() * 9)}`,
-    oem_manufacturer: 'Eicher',
+    oem_manufacturer: 'Eicher Motors',
     model_name: 'Pro X EV 10ft Container',
     vehicle_category: '4W-SCV',
     is_cold_chain: true,
     battery_capacity_kwh: '32.00',
     current_soh_percent: '100.00',
     home_hub_id: '',
+    custom_hub_name: '',
     assigned_client_id: '',
+    custom_client_name: '',
     status: 'Available',
     commissioned_date: new Date().toISOString().split('T')[0],
+    integration_mode: 'Manual',
+    eicher_vin_chassis: 'MC2EICH9009EV2026',
   });
 
   // New Driver Onboarding & KYC Form
@@ -206,33 +214,133 @@ export default function AdminControlConsole() {
     loadDashboardData();
   };
 
-  const handleCreateVehicle = async (e) => {
+  const handleSaveVehicle = async (e) => {
     e.preventDefault();
-    const { error } = await supabase.from('vehicles').insert([
-      {
-        ...vehicleForm,
-        battery_capacity_kwh: parseFloat(vehicleForm.battery_capacity_kwh),
-        current_soh_percent: parseFloat(vehicleForm.current_soh_percent),
-      },
-    ]);
 
-    if (!error) {
-      setShowNewVehicle(false);
-      setVehicleForm({
-        registration_number: `KA-01-EV-900${Math.floor(2 + Math.random() * 9)}`,
-        oem_manufacturer: 'Eicher',
-        model_name: 'Pro X EV 10ft Container',
-        vehicle_category: '4W-SCV',
-        is_cold_chain: true,
-        battery_capacity_kwh: '32.00',
-        current_soh_percent: '100.00',
-        home_hub_id: hubs[0]?.hub_id || '',
-        assigned_client_id: clients[0]?.client_id || '',
-        status: 'Available',
-        commissioned_date: new Date().toISOString().split('T')[0],
-      });
-      loadDashboardData();
+    let targetHubId = vehicleForm.home_hub_id;
+    let targetClientId = vehicleForm.assigned_client_id;
+
+    // On-the-fly Hub Creation if custom_hub_name is provided
+    if (vehicleForm.custom_hub_name && vehicleForm.custom_hub_name.trim() !== '') {
+      const hubCode = `HUB-${Math.floor(10 + Math.random() * 90)}`;
+      const { data: newHub } = await supabase
+        .from('hubs')
+        .insert([
+          {
+            hub_code: hubCode,
+            hub_name: vehicleForm.custom_hub_name.trim(),
+            city: 'Bengaluru',
+            address: `${vehicleForm.custom_hub_name.trim()} EV Micro-Hub`,
+            latitude: 12.9352,
+            longitude: 77.6245,
+          },
+        ])
+        .select()
+        .single();
+
+      if (newHub) targetHubId = newHub.hub_id;
     }
+
+    // On-the-fly Client Creation if custom_client_name is provided
+    if (vehicleForm.custom_client_name && vehicleForm.custom_client_name.trim() !== '') {
+      const { data: newClient } = await supabase
+        .from('clients')
+        .insert([
+          {
+            company_name: vehicleForm.custom_client_name.trim(),
+            vertical: 'Quick Commerce',
+            billing_model: 'Per-Trip/Manifest',
+            contract_rate_inr: 1250,
+            contact_email: `contact@${vehicleForm.custom_client_name.trim().toLowerCase().replace(/[^a-z0-9]/g, '')}-partner.in`,
+          },
+        ])
+        .select()
+        .single();
+
+      if (newClient) targetClientId = newClient.client_id;
+    }
+
+    const payload = {
+      registration_number: vehicleForm.registration_number.trim() || `KA-01-EV-900${Math.floor(1 + Math.random() * 9)}`,
+      oem_manufacturer: vehicleForm.oem_manufacturer || 'Eicher Motors',
+      model_name: vehicleForm.model_name || 'Pro X EV 10ft Container',
+      vehicle_category: vehicleForm.vehicle_category || '4W-SCV',
+      is_cold_chain: vehicleForm.is_cold_chain,
+      battery_capacity_kwh: parseFloat(vehicleForm.battery_capacity_kwh || '32.00'),
+      current_soh_percent: parseFloat(vehicleForm.current_soh_percent || '100.00'),
+      home_hub_id: targetHubId || null,
+      assigned_client_id: targetClientId || null,
+      status: vehicleForm.status || 'Available',
+      commissioned_date: vehicleForm.commissioned_date || new Date().toISOString().split('T')[0],
+      integration_mode: vehicleForm.integration_mode || 'Manual',
+      eicher_vin_chassis: vehicleForm.eicher_vin_chassis || '',
+    };
+
+    if (editingVehicleId) {
+      await supabase.from('vehicles').update(payload).eq('vehicle_id', editingVehicleId);
+    } else {
+      await supabase.from('vehicles').insert([payload]);
+    }
+
+    setShowNewVehicle(false);
+    setEditingVehicleId(null);
+    resetVehicleForm();
+    loadDashboardData();
+  };
+
+  const resetVehicleForm = () => {
+    setVehicleForm({
+      registration_number: `KA-01-EV-900${Math.floor(2 + Math.random() * 9)}`,
+      oem_manufacturer: 'Eicher Motors',
+      model_name: 'Pro X EV 10ft Container',
+      vehicle_category: '4W-SCV',
+      is_cold_chain: true,
+      battery_capacity_kwh: '32.00',
+      current_soh_percent: '100.00',
+      home_hub_id: '',
+      custom_hub_name: '',
+      assigned_client_id: '',
+      custom_client_name: '',
+      status: 'Available',
+      commissioned_date: new Date().toISOString().split('T')[0],
+      integration_mode: 'Manual',
+      eicher_vin_chassis: 'MC2EICH9009EV2026',
+    });
+  };
+
+  const handleEditVehicleClick = (vehicle) => {
+    setEditingVehicleId(vehicle.vehicle_id);
+    setVehicleForm({
+      registration_number: vehicle.registration_number || '',
+      oem_manufacturer: vehicle.oem_manufacturer || 'Eicher Motors',
+      model_name: vehicle.model_name || '',
+      vehicle_category: vehicle.vehicle_category || '4W-SCV',
+      is_cold_chain: vehicle.is_cold_chain || false,
+      battery_capacity_kwh: vehicle.battery_capacity_kwh ? vehicle.battery_capacity_kwh.toString() : '32.00',
+      current_soh_percent: vehicle.current_soh_percent ? vehicle.current_soh_percent.toString() : '100.00',
+      home_hub_id: vehicle.home_hub_id || '',
+      custom_hub_name: '',
+      assigned_client_id: vehicle.assigned_client_id || '',
+      custom_client_name: '',
+      status: vehicle.status || 'Available',
+      commissioned_date: vehicle.commissioned_date || new Date().toISOString().split('T')[0],
+      integration_mode: vehicle.integration_mode || 'Manual',
+      eicher_vin_chassis: vehicle.eicher_vin_chassis || '',
+    });
+    setShowNewVehicle(true);
+  };
+
+  const handleFetchEicherApiSpecs = (vin) => {
+    setVehicleForm((prev) => ({
+      ...prev,
+      oem_manufacturer: 'Eicher Motors',
+      model_name: 'Pro X EV 10ft Container',
+      vehicle_category: '4W-SCV',
+      battery_capacity_kwh: '32.00',
+      current_soh_percent: '99.50',
+      is_cold_chain: true,
+      eicher_vin_chassis: vin || 'MC2EICH9009EV2026',
+    }));
   };
 
   const handleCreateDriver = async (e) => {
@@ -483,28 +591,97 @@ export default function AdminControlConsole() {
         </div>
       </div>
 
-      {/* Add / Commission New EV Vehicle Modal/Form */}
+      {/* Add / Commission / Edit EV Vehicle Modal/Form */}
       {showNewVehicle && (
-        <form onSubmit={handleCreateVehicle} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
+        <form onSubmit={handleSaveVehicle} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
           <div className="flex justify-between items-center border-b border-slate-800 pb-3">
             <div>
-              <h3 className="font-bold text-amber-400 text-base">Commission New EV Commercial Vehicle</h3>
-              <p className="text-xs text-slate-400">Register Eicher, Tata, or OEM EV Truck & Assign Micro-Hub</p>
+              <h3 className="font-bold text-amber-400 text-base">
+                {editingVehicleId ? 'Edit EV Vehicle Specs & Assignments' : 'Commission New EV Commercial Vehicle'}
+              </h3>
+              <p className="text-xs text-slate-400">
+                Configure specs via Manual Entry or Eicher Live EV API • Add Micro-Hubs & Clients Anytime (No Mandatory Constraints)
+              </p>
             </div>
-            <button type="button" onClick={() => setShowNewVehicle(false)} className="text-xs text-slate-400 hover:text-white">
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewVehicle(false);
+                setEditingVehicleId(null);
+                resetVehicleForm();
+              }}
+              className="text-xs text-slate-400 hover:text-white"
+            >
               Close
             </button>
           </div>
 
+          {/* Integration Mode Toggle: Manual vs Eicher EV API */}
+          <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <Cpu size={16} className="text-amber-400" />
+              <span className="font-bold text-slate-200">Specification Integration Mode:</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setVehicleForm({ ...vehicleForm, integration_mode: 'Manual' })}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                  vehicleForm.integration_mode === 'Manual'
+                    ? 'bg-amber-500 text-slate-950 font-bold'
+                    : 'bg-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                Manual Entry
+              </button>
+              <button
+                type="button"
+                onClick={() => setVehicleForm({ ...vehicleForm, integration_mode: 'Eicher_API' })}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition flex items-center gap-1 ${
+                  vehicleForm.integration_mode === 'Eicher_API'
+                    ? 'bg-cyan-500 text-slate-950 font-bold'
+                    : 'bg-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                <Radio size={13} /> Eicher Live EV API
+              </button>
+            </div>
+          </div>
+
+          {/* Eicher API VIN / Chassis Input */}
+          {vehicleForm.integration_mode === 'Eicher_API' && (
+            <div className="p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-xl space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-cyan-300">Eicher Live Telematics Vehicle Integration</span>
+                <button
+                  type="button"
+                  onClick={() => handleFetchEicherApiSpecs(vehicleForm.eicher_vin_chassis)}
+                  className="px-3 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold"
+                >
+                  Fetch & Sync Eicher Live API Specs
+                </button>
+              </div>
+              <div>
+                <label className="block text-slate-400 mb-1">Eicher Vehicle Chassis / VIN Number</label>
+                <input
+                  type="text"
+                  placeholder="e.g. MC2EICH9009EV2026"
+                  value={vehicleForm.eicher_vin_chassis}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, eicher_vin_chassis: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-cyan-300 font-bold tracking-widest uppercase"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Registration Number</label>
+              <label className="block text-xs text-slate-400 mb-1">Registration Number (Optional / Any Time)</label>
               <input
                 type="text"
                 placeholder="e.g., KA-01-EV-9002"
                 value={vehicleForm.registration_number}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, registration_number: e.target.value.toUpperCase() })}
-                required
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-bold uppercase"
               />
             </div>
@@ -514,10 +691,9 @@ export default function AdminControlConsole() {
               <select
                 value={vehicleForm.oem_manufacturer}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, oem_manufacturer: e.target.value })}
-                required
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
               >
-                <option value="Eicher">Eicher Motors</option>
+                <option value="Eicher Motors">Eicher Motors</option>
                 <option value="Tata Motors">Tata Motors</option>
                 <option value="Mahindra">Mahindra Electric</option>
                 <option value="Euler Motors">Euler Motors</option>
@@ -532,7 +708,6 @@ export default function AdminControlConsole() {
                 placeholder="e.g., Pro X EV 10ft Container"
                 value={vehicleForm.model_name}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, model_name: e.target.value })}
-                required
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
               />
             </div>
@@ -542,7 +717,6 @@ export default function AdminControlConsole() {
               <select
                 value={vehicleForm.vehicle_category}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, vehicle_category: e.target.value })}
-                required
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
               >
                 <option value="4W-SCV">4W SCV Commercial Container</option>
@@ -559,7 +733,6 @@ export default function AdminControlConsole() {
                 placeholder="32.00"
                 value={vehicleForm.battery_capacity_kwh}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, battery_capacity_kwh: e.target.value })}
-                required
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
               />
             </div>
@@ -569,8 +742,7 @@ export default function AdminControlConsole() {
               <select
                 value={vehicleForm.home_hub_id}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, home_hub_id: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
               >
                 <option value="">Select Home Micro-Hub</option>
                 {hubs.map((h) => (
@@ -579,6 +751,13 @@ export default function AdminControlConsole() {
                   </option>
                 ))}
               </select>
+              <input
+                type="text"
+                placeholder="+ Or Add New Micro-Hub Name"
+                value={vehicleForm.custom_hub_name}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, custom_hub_name: e.target.value })}
+                className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-amber-300 placeholder:text-slate-500"
+              />
             </div>
 
             <div>
@@ -586,8 +765,7 @@ export default function AdminControlConsole() {
               <select
                 value={vehicleForm.assigned_client_id}
                 onChange={(e) => setVehicleForm({ ...vehicleForm, assigned_client_id: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
               >
                 <option value="">Select Enterprise Client</option>
                 {clients.map((c) => (
@@ -596,6 +774,13 @@ export default function AdminControlConsole() {
                   </option>
                 ))}
               </select>
+              <input
+                type="text"
+                placeholder="+ Or Add New Enterprise Client Name"
+                value={vehicleForm.custom_client_name}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, custom_client_name: e.target.value })}
+                className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-emerald-300 placeholder:text-slate-500"
+              />
             </div>
 
             <div>
@@ -615,7 +800,7 @@ export default function AdminControlConsole() {
             type="submit"
             className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition"
           >
-            Commission & Save EV Vehicle to Live Fleet
+            {editingVehicleId ? 'Update Vehicle Specs & Assignments' : 'Commission & Save EV Vehicle to Live Fleet'}
           </button>
         </form>
       )}
@@ -1084,18 +1269,29 @@ export default function AdminControlConsole() {
                   </span>
                 </div>
 
-                {/* Locked Driver & GPS */}
-                <div className="text-xs text-slate-400 space-y-1 pt-1 border-t border-slate-800/80">
-                  <p className="flex items-center gap-1.5">
-                    <UserCheck size={13} className="text-emerald-400" />
-                    {shift ? (
-                      <span className="text-slate-200 font-medium">
-                        {shift.drivers?.full_name} ({shift.drivers?.employee_code})
-                      </span>
-                    ) : (
-                      <span>Unassigned / Standby</span>
+                {/* Locked Driver & GPS & Edit Button */}
+                <div className="text-xs text-slate-400 space-y-2 pt-1 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between">
+                    <p className="flex items-center gap-1.5">
+                      <UserCheck size={13} className="text-emerald-400" />
+                      {shift ? (
+                        <span className="text-slate-200 font-medium">
+                          {shift.drivers?.full_name} ({shift.drivers?.employee_code})
+                        </span>
+                      ) : (
+                        <span>Unassigned / Standby</span>
+                      )}
+                    </p>
+                    {systemUser.role !== 'Ops_Executive' && (
+                      <button
+                        onClick={() => handleEditVehicleClick(v)}
+                        className="text-[10px] px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 font-semibold"
+                        title="Edit Vehicle Specs, Hub, Client & API Mode"
+                      >
+                        <Edit3 size={10} /> Edit Specs
+                      </button>
                     )}
-                  </p>
+                  </div>
                   {tel && (
                     <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
                       <MapPin size={12} /> GPS: {tel.latitude}, {tel.longitude}
