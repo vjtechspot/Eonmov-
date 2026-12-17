@@ -29,6 +29,13 @@ export default function AdminControlConsole() {
   const [hubs, setHubs] = useState([]);
   const [clients, setClients] = useState([]);
   const [drivers, setDrivers] = useState([]);
+  const [allClaims, setAllClaims] = useState([]);
+
+  // System Authentication & Role Access State
+  const [systemUser, setSystemUser] = useState(null); // { username, role, full_name }
+  const [adminUsername, setAdminUsername] = useState('admin');
+  const [adminPassword, setAdminPassword] = useState('Eonmov@26');
+  const [loginAlert, setLoginAlert] = useState(null);
 
   const [cityFilter, setCityFilter] = useState('All');
   const [showNewManifest, setShowNewManifest] = useState(false);
@@ -103,7 +110,7 @@ export default function AdminControlConsole() {
   const loadDashboardData = async () => {
     setLoading(true);
 
-    const [vRes, sRes, tRes, hRes, cRes, dRes, telRes] = await Promise.all([
+    const [vRes, sRes, tRes, hRes, cRes, dRes, telRes, claimsRes] = await Promise.all([
       supabase.from('vehicles').select('*, hubs(city, hub_name), clients(company_name)').order('registration_number'),
       supabase.from('driver_shifts').select('*, drivers(full_name, employee_code, phone_number), vehicles(registration_number, model_name)').order('shift_start', { ascending: false }).limit(30),
       supabase.from('trips').select('*, clients(company_name), vehicles(registration_number), drivers(full_name)').order('dispatched_at', { ascending: false }).limit(20),
@@ -111,6 +118,7 @@ export default function AdminControlConsole() {
       supabase.from('clients').select('*').eq('status', 'Active'),
       supabase.from('drivers').select('*').eq('is_active', true),
       supabase.from('vehicle_telemetry').select('*').order('recorded_at', { ascending: false }).limit(100),
+      supabase.from('driver_claims').select('*, drivers(full_name, employee_code, phone_number)').order('created_at', { ascending: false }),
     ]);
 
     const shiftData = sRes.data || [];
@@ -121,6 +129,7 @@ export default function AdminControlConsole() {
     setHubs(hRes.data || []);
     setClients(cRes.data || []);
     setDrivers(dRes.data || []);
+    setAllClaims(claimsRes.data || []);
 
     // Latest telemetry per vehicle
     const latestMap = {};
@@ -133,20 +142,57 @@ export default function AdminControlConsole() {
     setLoading(false);
   };
 
-  useEffect(() => {
+  const handleSystemLogin = async (e) => {
+    e.preventDefault();
+    setLoginAlert(null);
+
+    const uName = adminUsername.trim();
+    const uPass = adminPassword.trim();
+
+    // Check predefined role credentials or query database
+    if (uName === 'admin' && uPass === 'Eonmov@26') {
+      setSystemUser({ username: 'admin', role: 'Admin', full_name: 'System Administrator' });
+      return;
+    }
+    if (uName === 'ops_manager' && uPass === 'Eonmov@26') {
+      setSystemUser({ username: 'ops_manager', role: 'Ops_Manager', full_name: 'Operational Lead / Manager' });
+      return;
+    }
+    if (uName === 'ops_exec' && uPass === 'Eonmov@26') {
+      setSystemUser({ username: 'ops_exec', role: 'Ops_Executive', full_name: 'Operational Executive' });
+      return;
+    }
+
+    // Database lookup fallback
+    const { data } = await supabase
+      .from('system_users')
+      .select('*')
+      .eq('username', uName)
+      .eq('password_hash', uPass)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (data) {
+      setSystemUser({ username: data.username, role: data.role, full_name: data.full_name });
+    } else {
+      setLoginAlert('Invalid System Credentials or Password.');
+    }
+  };
+
+  const handleReviewClaim = async (claimId, status) => {
+    if (systemUser?.role === 'Ops_Executive') return; // View-only protection
+
+    await supabase
+      .from('driver_claims')
+      .update({
+        status,
+        reviewed_by: systemUser?.full_name || systemUser?.username,
+        reviewed_at: new Date().toISOString(),
+      })
+      .eq('claim_id', claimId);
+
     loadDashboardData();
-
-    // Realtime subscriptions for Fleet, Shifts, Trips, & Telemetry
-    const channel = supabase
-      .channel('admin-console-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, loadDashboardData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_shifts' }, loadDashboardData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, loadDashboardData)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'vehicle_telemetry' }, loadDashboardData)
-      .subscribe();
-
-    return () => supabase.removeChannel(channel);
-  }, []);
+  };
 
   const handleCreateVehicle = async (e) => {
     e.preventDefault();
@@ -247,13 +293,82 @@ export default function AdminControlConsole() {
   const totalCo2Saved = deliveredTrips.reduce((sum, t) => sum + Number(t.co2_saved_kg || 0), 0);
   const onTripCount = vehicles.filter((v) => v.status === 'On-Trip').length;
 
+  if (!systemUser) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
+        <form onSubmit={handleSystemLogin} className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+          <div className="text-center">
+            <img src="/logo.png" alt="EONMOV Logo" className="h-14 w-auto object-contain mx-auto mb-2" />
+            <h1 className="text-xl font-bold text-[#8CC80A] tracking-wide">ENTERPRISE CONTROL PORTAL</h1>
+            <p className="text-slate-400 text-xs mt-0.5">Admin & Operational Staff Authentication</p>
+          </div>
+
+          {loginAlert && (
+            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
+              {loginAlert}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs uppercase text-slate-400 mb-1">Username</label>
+            <input
+              type="text"
+              placeholder="e.g. admin / ops_manager / ops_exec"
+              value={adminUsername}
+              onChange={(e) => setAdminUsername(e.target.value)}
+              required
+              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-[#8CC80A] outline-none text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase text-slate-400 mb-1">Password</label>
+            <input
+              type="password"
+              placeholder="••••••••"
+              value={adminPassword}
+              onChange={(e) => setAdminPassword(e.target.value)}
+              required
+              className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:border-[#8CC80A] outline-none text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-xl bg-[#8CC80A] hover:bg-emerald-400 text-slate-950 font-bold text-sm transition"
+          >
+            Authenticate & Open Portal
+          </button>
+
+          <div className="p-3 bg-slate-800/60 rounded-xl text-[11px] text-slate-400 space-y-1">
+            <span className="font-bold text-slate-300 block">Default Role Credentials:</span>
+            <p>1. <strong>Admin</strong>: Username: <code className="text-emerald-300">admin</code> | Pass: <code className="text-emerald-300">Eonmov@26</code></p>
+            <p>2. <strong>Ops Manager</strong>: Username: <code className="text-amber-300">ops_manager</code> | Pass: <code className="text-amber-300">Eonmov@26</code></p>
+            <p>3. <strong>Ops Executive</strong>: Username: <code className="text-cyan-300">ops_exec</code> | Pass: <code className="text-cyan-300">Eonmov@26</code></p>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
       {/* Header & City Filter */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Enterprise & Fleet Control Console</h1>
-          <p className="text-xs text-slate-400">Real-time Eicher Pro X EV Telemetry, Shift Locks & ESG Impact</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold">Enterprise & Fleet Control Console</h1>
+            <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+              systemUser.role === 'Admin' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' :
+              systemUser.role === 'Ops_Manager' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' :
+              'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+            }`}>
+              ROLE: {systemUser.role.replace('_', ' ')}
+            </span>
+          </div>
+          <p className="text-xs text-slate-400">
+            Logged in as <strong className="text-slate-200">{systemUser.full_name}</strong> • Real-time Telemetry, Shift Locks & Driver Expenses
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -279,25 +394,38 @@ export default function AdminControlConsole() {
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           </button>
 
-          <button
-            onClick={() => setShowNewVehicle(!showNewVehicle)}
-            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
-          >
-            <Truck size={15} /> Add EV Vehicle
-          </button>
+          {/* Action buttons (Available for Admin & Operational Managers) */}
+          {systemUser.role !== 'Ops_Executive' && (
+            <>
+              <button
+                onClick={() => setShowNewVehicle(!showNewVehicle)}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+              >
+                <Truck size={15} /> Add EV Vehicle
+              </button>
+
+              <button
+                onClick={() => setShowNewDriver(!showNewDriver)}
+                className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+              >
+                <UserCheck size={15} /> Onboard New Driver
+              </button>
+
+              <button
+                onClick={() => setShowNewManifest(!showNewManifest)}
+                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+              >
+                <Plus size={15} /> Assign Trip Manifest
+              </button>
+            </>
+          )}
 
           <button
-            onClick={() => setShowNewDriver(!showNewDriver)}
-            className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+            onClick={() => setSystemUser(null)}
+            className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-red-400 text-xs"
+            title="Switch User Role / Logout"
           >
-            <UserCheck size={15} /> Onboard New Driver
-          </button>
-
-          <button
-            onClick={() => setShowNewManifest(!showNewManifest)}
-            className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
-          >
-            <Plus size={15} /> Assign Trip Manifest
+            Switch Role
           </button>
         </div>
       </div>
@@ -1087,6 +1215,99 @@ export default function AdminControlConsole() {
                     <span className="text-emerald-400 font-semibold">Verified ({t.receiver_name})</span>
                   ) : (
                     <span className="text-slate-500">Pending ePOD</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* DRIVER CLAIMS & EXPENSE LEDGER MANAGEMENT CARD */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="font-bold text-base flex items-center gap-2">
+              <IndianRupee size={18} className="text-amber-400" />
+              Driver Claims, Salary Advances & Expense Ledger ({allClaims.length})
+            </h2>
+            <p className="text-xs text-slate-400">Review & Approve Driver Salary Advance and Food Expense Claims (Managed by Operational Manager)</p>
+          </div>
+          <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-semibold">
+            {allClaims.filter((c) => c.status === 'Pending').length} Pending Approval Requests
+          </span>
+        </div>
+
+        <table className="w-full text-left text-xs">
+          <thead className="text-slate-400 border-b border-slate-800">
+            <tr>
+              <th className="py-2.5 pr-3">Driver Name / Code</th>
+              <th className="py-2.5 pr-3">Claim Type</th>
+              <th className="py-2.5 pr-3">Amount (INR)</th>
+              <th className="py-2.5 pr-3">Reason / Notes</th>
+              <th className="py-2.5 pr-3">Receipt Attachment</th>
+              <th className="py-2.5 pr-3">Status / Reviewed By</th>
+              <th className="py-2.5">Manager Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/60">
+            {allClaims.map((c) => (
+              <tr key={c.claim_id}>
+                <td className="py-3 pr-3 font-bold text-white">
+                  {c.drivers?.full_name}
+                  <span className="text-slate-400 text-[10px] block">{c.drivers?.employee_code}</span>
+                </td>
+                <td className="py-3 pr-3 font-semibold text-amber-300">
+                  {c.claim_type}
+                </td>
+                <td className="py-3 pr-3 text-emerald-400 font-bold text-sm">
+                  ₹{Number(c.amount_inr).toLocaleString('en-IN')}
+                </td>
+                <td className="py-3 pr-3 text-slate-300 max-w-xs">
+                  {c.notes}
+                </td>
+                <td className="py-3 pr-3">
+                  {c.receipt_photo_url ? (
+                    <a href={c.receipt_photo_url} target="_blank" rel="noreferrer" className="text-cyan-400 underline font-semibold flex items-center gap-1">
+                      View Receipt Photo
+                    </a>
+                  ) : (
+                    <span className="text-slate-500">No Receipt</span>
+                  )}
+                </td>
+                <td className="py-3 pr-3">
+                  <span className={`px-2.5 py-0.5 rounded-full font-semibold text-[10px] ${
+                    c.status === 'Approved' ? 'bg-emerald-500/20 text-emerald-400' :
+                    c.status === 'Rejected' ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-300'
+                  }`}>
+                    {c.status}
+                  </span>
+                  {c.reviewed_by && (
+                    <span className="text-slate-400 text-[9px] block mt-0.5">By {c.reviewed_by}</span>
+                  )}
+                </td>
+                <td className="py-3">
+                  {systemUser.role !== 'Ops_Executive' ? (
+                    c.status === 'Pending' ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleReviewClaim(c.claim_id, 'Approved')}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[10px]"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => handleReviewClaim(c.claim_id, 'Rejected')}
+                          className="px-2.5 py-1 rounded-lg bg-red-500/30 hover:bg-red-500/50 text-red-300 font-bold text-[10px]"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-slate-500 text-[10px]">Reviewed</span>
+                    )
+                  ) : (
+                    <span className="text-slate-500 text-[10px]">View-Only Role</span>
                   )}
                 </td>
               </tr>

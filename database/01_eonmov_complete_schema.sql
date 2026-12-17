@@ -87,6 +87,33 @@ ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(30);
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_ifsc_code VARCHAR(20);
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'Verified';
 
+-- SYSTEM USERS TABLE (Admin, Operational Manager & Operational Executive Roles)
+CREATE TABLE IF NOT EXISTS system_users (
+    user_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(100) NOT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    role VARCHAR(30) NOT NULL CHECK (role IN ('Admin', 'Ops_Manager', 'Ops_Executive')),
+    phone_number VARCHAR(15),
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- DRIVER CLAIMS & EXPENSE LEDGER TABLE (Salary Advance & Food Expenses)
+CREATE TABLE IF NOT EXISTS driver_claims (
+    claim_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    driver_id UUID NOT NULL REFERENCES drivers(driver_id),
+    claim_type VARCHAR(30) NOT NULL CHECK (claim_type IN ('Salary Advance', 'Food Expenses')),
+    amount_inr DECIMAL(10, 2) NOT NULL,
+    receipt_photo_url TEXT,
+    notes TEXT,
+    status VARCHAR(20) DEFAULT 'Pending' CHECK (status IN ('Pending', 'Approved', 'Rejected')),
+    reviewed_by VARCHAR(100),
+    review_notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    reviewed_at TIMESTAMPTZ
+);
+
 CREATE TABLE IF NOT EXISTS driver_shifts (
     shift_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     driver_id UUID NOT NULL REFERENCES drivers(driver_id),
@@ -114,7 +141,7 @@ CREATE TABLE IF NOT EXISTS trips (
     planned_distance_km DECIMAL(8, 2) NOT NULL,
     actual_distance_km DECIMAL(8, 2),
     packages_count INT DEFAULT 1,
-    trip_status VARCHAR(25) DEFAULT 'Scheduled' CHECK (trip_status IN ('Scheduled', 'In-Transit', 'Delivered', 'Failed', 'Cancelled')),
+    trip_status VARCHAR(25) DEFAULT 'Scheduled' CHECK (trip_status IN ('Scheduled', 'In-Transit', 'Reached', 'Returning', 'Delivered', 'Failed', 'Cancelled')),
     dispatched_at TIMESTAMPTZ,
     delivered_at TIMESTAMPTZ,
     delivery_otp VARCHAR(6) DEFAULT '4829',
@@ -122,8 +149,38 @@ CREATE TABLE IF NOT EXISTS trips (
     epod_signature_url TEXT,
     epod_otp_verified BOOLEAN DEFAULT FALSE,
     trip_revenue_inr DECIMAL(10, 2),
-    co2_saved_kg DECIMAL(8, 2)
+    co2_saved_kg DECIMAL(8, 2),
+    pre_start_battery_percent DECIMAL(5, 2),
+    pre_start_odometer_km DECIMAL(10, 2),
+    start_odometer_photo_url TEXT,
+    pdo_photo_url TEXT,
+    vehicle_front_photo_url TEXT,
+    driver_selfie_url TEXT,
+    reached_at TIMESTAMPTZ,
+    reached_lat DECIMAL(10, 7),
+    reached_lng DECIMAL(10, 7),
+    return_at TIMESTAMPTZ,
+    return_lat DECIMAL(10, 7),
+    return_lng DECIMAL(10, 7),
+    closing_odometer_km DECIMAL(10, 2),
+    end_odometer_photo_url TEXT
 );
+
+-- Ensure trip inspection & milestone columns exist
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS pre_start_battery_percent DECIMAL(5, 2);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS pre_start_odometer_km DECIMAL(10, 2);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS start_odometer_photo_url TEXT;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS pdo_photo_url TEXT;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS vehicle_front_photo_url TEXT;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS driver_selfie_url TEXT;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS reached_at TIMESTAMPTZ;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS reached_lat DECIMAL(10, 7);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS reached_lng DECIMAL(10, 7);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS return_at TIMESTAMPTZ;
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS return_lat DECIMAL(10, 7);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS return_lng DECIMAL(10, 7);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS closing_odometer_km DECIMAL(10, 2);
+ALTER TABLE trips ADD COLUMN IF NOT EXISTS end_odometer_photo_url TEXT;
 
 CREATE TABLE IF NOT EXISTS vehicle_telemetry (
     telemetry_id BIGSERIAL PRIMARY KEY,

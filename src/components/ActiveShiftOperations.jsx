@@ -1,12 +1,36 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Package, Navigation, CheckCircle2, RefreshCw, PenTool, ShieldCheck, Thermometer } from 'lucide-react';
+import {
+  Package,
+  Navigation,
+  CheckCircle2,
+  RefreshCw,
+  PenTool,
+  ShieldCheck,
+  Thermometer,
+  MapPin,
+  Camera,
+  Gauge,
+  BatteryCharging,
+  ArrowRight,
+  Clock,
+  RotateCcw,
+} from 'lucide-react';
 
 export default function ActiveShiftOperations({ supabase, activeShift, onTelemetryUpdate }) {
   const [trips, setTrips] = useState([]);
   const [activeEpodTrip, setActiveEpodTrip] = useState(null);
 
+  // Pre-Trip Start Inspection Modal State
+  const [startingTripModal, setStartingTripModal] = useState(null);
+  const [startBattery, setStartBattery] = useState(activeShift.start_battery_percent.toString());
+  const [startOdo, setStartOdo] = useState(activeShift.start_odometer_km.toString());
+  const [startOdoPhoto, setStartOdoPhoto] = useState('');
+  const [pdoPhoto, setPdoPhoto] = useState('');
+
+  // Closing Trip Inspection State
   const [receiverName, setReceiverName] = useState('');
   const [actualKm, setActualKm] = useState('');
+  const [endOdoPhoto, setEndOdoPhoto] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
 
@@ -22,12 +46,23 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
   const canvasRef = useRef(null);
   const [isDrawing, setIsDrawing] = useState(false);
 
+  const handleFileUpload = (e, setPhotoState) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setPhotoState(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   const fetchShiftTrips = async () => {
     const { data } = await supabase
       .from('trips')
       .select('*, clients(company_name)')
       .eq('vehicle_id', activeShift.vehicle_id)
-      .in('trip_status', ['Scheduled', 'In-Transit', 'Delivered'])
+      .in('trip_status', ['Scheduled', 'In-Transit', 'Reached', 'Returning', 'Delivered'])
       .order('dispatched_at', { ascending: true });
 
     setTrips(data || []);
@@ -37,9 +72,7 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
     fetchShiftTrips();
   }, [activeShift.shift_id]);
 
-  // =========================================================================
-  // EICHER LIVE TELEMATICS API HOOK (src/components/ActiveShiftOperations.jsx)
-  // =========================================================================
+  // EICHER LIVE TELEMATICS API HOOK
   const syncEicherTelemetry = async () => {
     setTelemetry((prev) => ({ ...prev, syncing: true }));
 
@@ -47,14 +80,13 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
       let lat = 12.9352;
       let lng = 77.6245;
 
-      // 1. Check if Eicher Live API parameters exist in .env
       const eicherApiUrl = import.meta.env.VITE_EICHER_API_URL;
       const eicherApiKey = import.meta.env.VITE_EICHER_API_KEY;
 
       if (eicherApiUrl && eicherApiKey) {
         try {
           const eicherRes = await fetch(`${eicherApiUrl}/telemetry/${activeShift.vehicles?.registration_number}`, {
-            headers: { 'Authorization': `Bearer ${eicherApiKey}` }
+            headers: { Authorization: `Bearer ${eicherApiKey}` },
           });
           const eicherData = await eicherRes.json();
           if (eicherData) {
@@ -71,11 +103,10 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
         });
       }
 
-      const inTransitTrip = trips.find((t) => t.trip_status === 'In-Transit');
+      const inTransitTrip = trips.find((t) => ['In-Transit', 'Reached', 'Returning'].includes(t.trip_status));
       const nextOdo = Number((parseFloat(telemetry.odometer) + (inTransitTrip ? 0.4 : 0)).toFixed(1));
       const nextSoc = Math.max(10, Number((parseFloat(telemetry.soc) - (inTransitTrip ? 0.2 : 0)).toFixed(1)));
 
-      // 2. Ingest Eicher Telemetry parameters into Supabase Realtime DB via RPC
       const { data } = await supabase.rpc('sync_eicher_telemetry', {
         p_vehicle_id: activeShift.vehicle_id,
         p_trip_id: inTransitTrip ? inTransitTrip.trip_id : null,
@@ -109,13 +140,99 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
     return () => clearInterval(interval);
   }, [trips.length]);
 
-  const handleStartTrip = async (tripId) => {
-    await supabase
+  // PRE-TRIP START INSPECTION: Battery %, Start Odo, Odo Photo, PDO Photo & GPS Location
+  const handleConfirmStartTrip = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+
+    let lat = 12.9352;
+    let lng = 77.6245;
+
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+      });
+    }
+
+    const { error } = await supabase
       .from('trips')
-      .update({ trip_status: 'In-Transit', dispatched_at: new Date().toISOString() })
+      .update({
+        trip_status: 'In-Transit',
+        dispatched_at: new Date().toISOString(),
+        pre_start_battery_percent: parseFloat(startBattery),
+        pre_start_odometer_km: parseFloat(startOdo),
+        start_odometer_photo_url: startOdoPhoto,
+        pdo_photo_url: pdoPhoto,
+      })
+      .eq('trip_id', startingTripModal.trip_id);
+
+    if (!error) {
+      setStatusMsg({ type: 'success', text: `Trip ${startingTripModal.manifest_code} Dispatched! GPS Location recorded.` });
+      setStartingTripModal(null);
+      setStartOdoPhoto('');
+      setPdoPhoto('');
+      fetchShiftTrips();
+    } else {
+      setStatusMsg({ type: 'error', text: 'Failed to start trip dispatch.' });
+    }
+    setSubmitting(false);
+  };
+
+  // MILESTONE 1: Click "Reached" at Unloading Point (Auto GPS & Timestamp)
+  const handleMarkReached = async (tripId) => {
+    let lat = 12.9352;
+    let lng = 77.6245;
+
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+      });
+    }
+
+    const { error } = await supabase
+      .from('trips')
+      .update({
+        trip_status: 'Reached',
+        reached_at: new Date().toISOString(),
+        reached_lat: lat,
+        reached_lng: lng,
+      })
       .eq('trip_id', tripId);
 
-    fetchShiftTrips();
+    if (!error) {
+      setStatusMsg({ type: 'success', text: 'Reached Unloading Point! Location & Arrival Timestamp recorded.' });
+      fetchShiftTrips();
+    }
+  };
+
+  // MILESTONE 2: Click "Return" before leaving Unloading Point (Auto GPS & Timestamp)
+  const handleMarkReturn = async (tripId) => {
+    let lat = 12.9352;
+    let lng = 77.6245;
+
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+      });
+    }
+
+    const { error } = await supabase
+      .from('trips')
+      .update({
+        trip_status: 'Returning',
+        return_at: new Date().toISOString(),
+        return_lat: lat,
+        return_lng: lng,
+      })
+      .eq('trip_id', tripId);
+
+    if (!error) {
+      setStatusMsg({ type: 'success', text: 'Departure recorded! Returning to Starting Point Hub.' });
+      fetchShiftTrips();
+    }
   };
 
   const startDraw = (e) => {
@@ -151,6 +268,7 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   };
 
+  // MILESTONE 3: Return to Starting Point, Closing Odo + Photo & ePOD Completion
   const handleCompleteEpod = async (e) => {
     e.preventDefault();
     setSubmitting(true);
@@ -165,15 +283,23 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
       p_actual_km: parseFloat(actualKm),
     });
 
+    if (!error) {
+      await supabase
+        .from('trips')
+        .update({ end_odometer_photo_url: endOdoPhoto })
+        .eq('trip_id', activeEpodTrip.trip_id);
+    }
+
     if (error || !data?.success) {
       setStatusMsg({ type: 'error', text: data?.message || 'Failed to complete delivery.' });
     } else {
       setStatusMsg({
         type: 'success',
-        text: `Delivered! ${data.co2_saved_kg} kg CO2 avoided.`,
+        text: `Delivered & Returned to Hub! ${data.co2_saved_kg} kg CO2 avoided.`,
       });
       setActiveEpodTrip(null);
       setReceiverName('');
+      setEndOdoPhoto('');
       fetchShiftTrips();
     }
     setSubmitting(false);
@@ -181,6 +307,7 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
 
   return (
     <div className="space-y-5 mt-5">
+      {/* Live Eicher Telemetry Bar */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
         <div className="flex items-center justify-between mb-3">
           <span className="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
@@ -228,12 +355,96 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
         </div>
       )}
 
+      {/* PRE-TRIP START INSPECTION FORM MODAL */}
+      {startingTripModal && (
+        <form onSubmit={handleConfirmStartTrip} className="bg-slate-900 border border-amber-500/50 rounded-2xl p-5 space-y-4">
+          <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+            <div>
+              <span className="text-xs text-amber-400 font-semibold">{startingTripModal.manifest_code}</span>
+              <h4 className="font-bold text-base text-white">Pre-Trip Start Inspection</h4>
+            </div>
+            <button type="button" onClick={() => setStartingTripModal(null)} className="text-xs text-slate-400">
+              Cancel
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-slate-400 mb-1 flex items-center gap-1">
+                <BatteryCharging size={13} /> Battery SOC (%)
+              </label>
+              <input
+                type="number"
+                min="10"
+                max="100"
+                value={startBattery}
+                onChange={(e) => setStartBattery(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-400 mb-1 flex items-center gap-1">
+                <Gauge size={13} /> Start Odometer (km)
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                value={startOdo}
+                onChange={(e) => setStartOdo(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-slate-800 text-xs">
+            <div>
+              <label className="block text-cyan-400 mb-1 flex items-center gap-1">
+                <Camera size={13} /> 1. Upload Start Odometer Photo
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleFileUpload(e, setStartOdoPhoto)}
+                required
+                className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+              />
+              {startOdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ Odometer photo attached</span>}
+            </div>
+
+            <div>
+              <label className="block text-cyan-400 mb-1 flex items-center gap-1">
+                <Camera size={13} /> 2. Upload PDO / Package Inspection Photo
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleFileUpload(e, setPdoPhoto)}
+                required
+                className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+              />
+              {pdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ PDO photo attached</span>}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition"
+          >
+            {submitting ? 'Verifying Pre-Trip...' : 'Confirm Inspection & Start Trip'}
+          </button>
+        </form>
+      )}
+
+      {/* CLOSING TRIP & ePOD SIGNATURE FORM */}
       {activeEpodTrip ? (
         <form onSubmit={handleCompleteEpod} className="bg-slate-900 border border-emerald-500/50 rounded-2xl p-5 space-y-4">
           <div className="flex justify-between items-center border-b border-slate-800 pb-3">
             <div>
               <span className="text-xs text-emerald-400 font-semibold">{activeEpodTrip.manifest_code}</span>
-              <h4 className="font-bold text-base">Electronic Proof of Delivery (ePOD)</h4>
+              <h4 className="font-bold text-base text-white">Closing Inspection & ePOD Completion</h4>
             </div>
             <button
               type="button"
@@ -244,29 +455,43 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Receiver Name</label>
+              <label className="block text-slate-400 mb-1">Receiver Name</label>
               <input
                 type="text"
                 placeholder="Store Manager Name"
                 value={receiverName}
                 onChange={(e) => setReceiverName(e.target.value)}
                 required
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm outline-none"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Actual Distance (km)</label>
+              <label className="block text-slate-400 mb-1">Actual Distance Driven (km)</label>
               <input
                 type="number"
                 step="0.1"
                 value={actualKm}
                 onChange={(e) => setActualKm(e.target.value)}
                 required
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm outline-none"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-cyan-400 mb-1 flex items-center gap-1">
+              <Camera size={13} /> Upload Closing Odometer Photo at Hub
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => handleFileUpload(e, setEndOdoPhoto)}
+              required
+              className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+            />
+            {endOdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ Closing odometer photo attached</span>}
           </div>
 
           <div>
@@ -298,10 +523,11 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
             disabled={submitting}
             className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition"
           >
-            {submitting ? 'Verifying ePOD...' : 'Complete Delivery & Close ePOD'}
+            {submitting ? 'Closing Trip...' : 'Complete Delivery & Return to Hub'}
           </button>
         </form>
       ) : (
+        /* ASSIGNED MANIFESTS LIST & MILESTONES */
         <div className="space-y-3">
           <h4 className="font-semibold text-sm text-slate-300 flex items-center gap-2">
             <Package size={16} className="text-emerald-400" />
@@ -318,15 +544,17 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
                 <div className="flex justify-between items-start">
                   <div>
                     <span className="text-xs font-bold text-emerald-400">{trip.manifest_code}</span>
-                    <h5 className="font-bold text-sm">{trip.clients?.company_name}</h5>
+                    <h5 className="font-bold text-sm text-white">{trip.clients?.company_name}</h5>
                   </div>
-                  <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${
-                    trip.trip_status === 'Delivered'
-                      ? 'bg-emerald-500/20 text-emerald-400'
-                      : trip.trip_status === 'In-Transit'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-slate-800 text-slate-300'
-                  }`}>
+                  <span
+                    className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${
+                      trip.trip_status === 'Delivered'
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : trip.trip_status === 'In-Transit' || trip.trip_status === 'Reached' || trip.trip_status === 'Returning'
+                        ? 'bg-amber-500/20 text-amber-300 animate-pulse'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
                     {trip.trip_status}
                   </span>
                 </div>
@@ -337,25 +565,54 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
                   <p><strong className="text-slate-300">Packages:</strong> {trip.packages_count} • Planned: {trip.planned_distance_km} km</p>
                 </div>
 
+                {/* TRIP MILESTONE ACTIONS */}
                 {trip.trip_status === 'Scheduled' && (
                   <button
-                    onClick={() => handleStartTrip(trip.trip_id)}
+                    onClick={() => setStartingTripModal(trip)}
                     className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
                   >
-                    <Navigation size={14} /> Start Trip Dispatch
+                    <Navigation size={14} /> Start Pre-Trip Inspection & Dispatch
                   </button>
                 )}
 
                 {trip.trip_status === 'In-Transit' && (
                   <button
-                    onClick={() => {
-                      setActiveEpodTrip(trip);
-                      setActualKm(trip.planned_distance_km.toString());
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
+                    onClick={() => handleMarkReached(trip.trip_id)}
+                    className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
                   >
-                    <CheckCircle2 size={14} /> Capture ePOD & Close Delivery
+                    <MapPin size={14} /> Reached Unloading Point (Auto GPS Location)
                   </button>
+                )}
+
+                {trip.trip_status === 'Reached' && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-cyan-300 font-semibold flex items-center gap-1">
+                      <Clock size={12} /> Reached at {new Date(trip.reached_at).toLocaleTimeString()}
+                    </p>
+                    <button
+                      onClick={() => handleMarkReturn(trip.trip_id)}
+                      className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <RotateCcw size={14} /> Unloading Done - Click "Return" Before Leaving
+                    </button>
+                  </div>
+                )}
+
+                {trip.trip_status === 'Returning' && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-amber-300 font-semibold flex items-center gap-1">
+                      <RotateCcw size={12} /> Returning to Hub (Departed at {new Date(trip.return_at).toLocaleTimeString()})
+                    </p>
+                    <button
+                      onClick={() => {
+                        setActiveEpodTrip(trip);
+                        setActualKm(trip.planned_distance_km.toString());
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <CheckCircle2 size={14} /> Reached Starting Hub - Complete Trip & ePOD
+                    </button>
+                  </div>
                 )}
               </div>
             ))

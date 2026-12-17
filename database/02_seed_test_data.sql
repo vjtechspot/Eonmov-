@@ -83,7 +83,15 @@ BEGIN
         SELECT driver_id INTO v_driver_id FROM drivers WHERE employee_code = 'DRV-BLR-001';
     END IF;
 
-    -- 5. Seed Test Manifest/Trip
+    -- 5. Seed System Users (Admin, Ops Manager & Ops Executive Roles)
+    INSERT INTO system_users (username, password_hash, full_name, role, phone_number)
+    VALUES
+        ('admin', 'Eonmov@26', 'System Administrator', 'Admin', '9000000001'),
+        ('ops_manager', 'Eonmov@26', 'Operations Manager (Fleet Lead)', 'Ops_Manager', '9000000002'),
+        ('ops_exec', 'Eonmov@26', 'Operations Executive', 'Ops_Executive', '9000000003')
+    ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash;
+
+    -- 6. Seed Test Manifest/Trip
     INSERT INTO trips (
         manifest_code, client_id, vehicle_id, driver_id,
         origin_location, destination_location, planned_distance_km,
@@ -95,4 +103,13 @@ BEGIN
         12.5, 42, 'Scheduled', '4829', 1250.00
     )
     ON CONFLICT (manifest_code) DO NOTHING;
+
+    -- 7. Seed Sample Driver Expense Claim
+    INSERT INTO driver_claims (
+        driver_id, claim_type, amount_inr, notes, status
+    )
+    VALUES (
+        v_driver_id, 'Food Expenses', 350.00, 'Highway lunch & water during trip MAN-BLR-2026-101', 'Pending'
+    )
+    ON CONFLICT DO NOTHING;
 END $$;
