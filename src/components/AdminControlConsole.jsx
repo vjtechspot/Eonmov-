@@ -110,36 +110,48 @@ export default function AdminControlConsole() {
   const loadDashboardData = async () => {
     setLoading(true);
 
-    const [vRes, sRes, tRes, hRes, cRes, dRes, telRes, claimsRes] = await Promise.all([
-      supabase.from('vehicles').select('*, hubs(city, hub_name), clients(company_name)').order('registration_number'),
-      supabase.from('driver_shifts').select('*, drivers(full_name, employee_code, phone_number), vehicles(registration_number, model_name)').order('shift_start', { ascending: false }).limit(30),
-      supabase.from('trips').select('*, clients(company_name), vehicles(registration_number), drivers(full_name)').order('dispatched_at', { ascending: false }).limit(20),
-      supabase.from('hubs').select('*').eq('is_active', true),
-      supabase.from('clients').select('*').eq('status', 'Active'),
-      supabase.from('drivers').select('*').eq('is_active', true),
-      supabase.from('vehicle_telemetry').select('*').order('recorded_at', { ascending: false }).limit(100),
-      supabase.from('driver_claims').select('*, drivers(full_name, employee_code, phone_number)').order('created_at', { ascending: false }),
-    ]);
+    try {
+      const [vRes, sRes, tRes, hRes, cRes, dRes, telRes, claimsRes] = await Promise.allSettled([
+        supabase.from('vehicles').select('*, hubs(city, hub_name), clients(company_name)').order('registration_number'),
+        supabase.from('driver_shifts').select('*, drivers(full_name, employee_code, phone_number), vehicles(registration_number, model_name)').order('shift_start', { ascending: false }).limit(30),
+        supabase.from('trips').select('*, clients(company_name), vehicles(registration_number), drivers(full_name)').order('dispatched_at', { ascending: false }).limit(20),
+        supabase.from('hubs').select('*').eq('is_active', true),
+        supabase.from('clients').select('*').eq('status', 'Active'),
+        supabase.from('drivers').select('*').eq('is_active', true),
+        supabase.from('vehicle_telemetry').select('*').order('recorded_at', { ascending: false }).limit(100),
+        supabase.from('driver_claims').select('*, drivers(full_name, employee_code, phone_number)').order('created_at', { ascending: false }),
+      ]);
 
-    const shiftData = sRes.data || [];
-    setVehicles(vRes.data || []);
-    setAllShifts(shiftData);
-    setActiveShifts(shiftData.filter((s) => s.shift_status === 'Active'));
-    setTrips(tRes.data || []);
-    setHubs(hRes.data || []);
-    setClients(cRes.data || []);
-    setDrivers(dRes.data || []);
-    setAllClaims(claimsRes.data || []);
+      const vData = vRes.status === 'fulfilled' ? vRes.value?.data || [] : [];
+      const sData = sRes.status === 'fulfilled' ? sRes.value?.data || [] : [];
+      const tData = tRes.status === 'fulfilled' ? tRes.value?.data || [] : [];
+      const hData = hRes.status === 'fulfilled' ? hRes.value?.data || [] : [];
+      const cData = cRes.status === 'fulfilled' ? cRes.value?.data || [] : [];
+      const dData = dRes.status === 'fulfilled' ? dRes.value?.data || [] : [];
+      const telData = telRes.status === 'fulfilled' ? telRes.value?.data || [] : [];
+      const claimsData = claimsRes.status === 'fulfilled' ? claimsRes.value?.data || [] : [];
 
-    // Latest telemetry per vehicle
-    const latestMap = {};
-    (telRes.data || []).forEach((row) => {
-      if (!latestMap[row.vehicle_id]) {
-        latestMap[row.vehicle_id] = row;
-      }
-    });
-    setTelemetryMap(latestMap);
-    setLoading(false);
+      setVehicles(vData);
+      setAllShifts(sData);
+      setActiveShifts(sData.filter((s) => s.shift_status === 'Active'));
+      setTrips(tData);
+      setHubs(hData);
+      setClients(cData);
+      setDrivers(dData);
+      setAllClaims(claimsData);
+
+      const latestMap = {};
+      telData.forEach((row) => {
+        if (row && row.vehicle_id && !latestMap[row.vehicle_id]) {
+          latestMap[row.vehicle_id] = row;
+        }
+      });
+      setTelemetryMap(latestMap);
+    } catch (err) {
+      console.warn('Dashboard load error fallback:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSystemLogin = async (e) => {

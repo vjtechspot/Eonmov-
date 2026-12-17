@@ -93,13 +93,18 @@ export default function EonmovDriverApp() {
   };
 
   const fetchDriverClaims = async (driverId) => {
-    const { data } = await supabase
-      .from('driver_claims')
-      .select('*')
-      .eq('driver_id', driverId)
-      .order('created_at', { ascending: false });
+    try {
+      const { data } = await supabase
+        .from('driver_claims')
+        .select('*')
+        .eq('driver_id', driverId)
+        .order('created_at', { ascending: false });
 
-    setDriverClaims(data || []);
+      setDriverClaims(data || []);
+    } catch (err) {
+      console.warn('Driver claims fetch error:', err);
+      setDriverClaims([]);
+    }
   };
 
   const checkActiveShiftAndVehicles = async (driverData) => {
