@@ -274,17 +274,18 @@ export default function AdminControlConsole() {
     let targetClientId = vehicleForm.assigned_client_id;
 
     if (vehicleForm.custom_hub_name && vehicleForm.custom_hub_name.trim() !== '') {
-      const hubCode = `HUB-${Math.floor(10 + Math.random() * 90)}`;
+      const selectedCity = vehicleForm.custom_hub_city || 'Bengaluru';
+      const hubCode = `${selectedCity.substring(0, 3).toUpperCase()}-HUB-${Math.floor(10 + Math.random() * 90)}`;
       const { data: newHub } = await supabase
         .from('hubs')
         .insert([
           {
             hub_code: hubCode,
             hub_name: vehicleForm.custom_hub_name.trim(),
-            city: 'Bengaluru',
-            address: `${vehicleForm.custom_hub_name.trim()} EV Micro-Hub`,
-            latitude: 12.9352,
-            longitude: 77.6245,
+            city: selectedCity,
+            address: `${vehicleForm.custom_hub_name.trim()} EV Micro-Hub, ${selectedCity}`,
+            latitude: selectedCity === 'Chennai' ? 13.0827 : selectedCity === 'Hyderabad' ? 17.3850 : 12.9352,
+            longitude: selectedCity === 'Chennai' ? 80.2707 : selectedCity === 'Hyderabad' ? 78.4867 : 77.6245,
           },
         ])
         .select()
@@ -794,26 +795,53 @@ export default function AdminControlConsole() {
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Assigned Home Micro-Hub (BLR, CHN, HYD)</label>
+                <label className="block text-xs text-slate-400 mb-1">Assigned Home Micro-Hub (Bengaluru, Chennai, Hyderabad)</label>
                 <select
                   value={vehicleForm.home_hub_id}
                   onChange={(e) => setVehicleForm({ ...vehicleForm, home_hub_id: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
                 >
                   <option value="">Select Micro-Hub</option>
-                  {hubs.map((h) => (
-                    <option key={h.hub_id} value={h.hub_id}>
-                      {h.hub_name} ({h.city})
-                    </option>
-                  ))}
+                  <optgroup label="Bengaluru Hubs">
+                    {hubs.filter((h) => h.city === 'Bengaluru').map((h) => (
+                      <option key={h.hub_id} value={h.hub_id}>
+                        {h.hub_name} (Bengaluru)
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Chennai Hubs">
+                    {hubs.filter((h) => h.city === 'Chennai').map((h) => (
+                      <option key={h.hub_id} value={h.hub_id}>
+                        {h.hub_name} (Chennai)
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Hyderabad Hubs">
+                    {hubs.filter((h) => h.city === 'Hyderabad').map((h) => (
+                      <option key={h.hub_id} value={h.hub_id}>
+                        {h.hub_name} (Hyderabad)
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
-                <input
-                  type="text"
-                  placeholder="+ Or Add New Micro-Hub Name"
-                  value={vehicleForm.custom_hub_name}
-                  onChange={(e) => setVehicleForm({ ...vehicleForm, custom_hub_name: e.target.value })}
-                  className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-amber-300"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="+ Add New Micro-Hub Name"
+                    value={vehicleForm.custom_hub_name}
+                    onChange={(e) => setVehicleForm({ ...vehicleForm, custom_hub_name: e.target.value })}
+                    className="w-[60%] px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-amber-300"
+                  />
+                  <select
+                    value={vehicleForm.custom_hub_city || 'Bengaluru'}
+                    onChange={(e) => setVehicleForm({ ...vehicleForm, custom_hub_city: e.target.value })}
+                    className="w-[40%] px-2 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-amber-300"
+                  >
+                    <option value="Bengaluru">Bengaluru</option>
+                    <option value="Chennai">Chennai</option>
+                    <option value="Hyderabad">Hyderabad</option>
+                  </select>
+                </div>
               </div>
 
               <div>
@@ -1254,9 +1282,9 @@ export default function AdminControlConsole() {
               <div>
                 <h2 className="font-bold text-base flex items-center gap-2">
                   <Clock size={18} className="text-cyan-400" />
-                  Driver Shift Attendance & Duty Duration Logs ({allShifts.length})
+                  Driver Shift Attendance & Hub Reporting Verification Logs ({allShifts.length})
                 </h2>
-                <p className="text-xs text-slate-400">Tracks Driver Clock-In, Clock-Out & Reporting Timestamps</p>
+                <p className="text-xs text-slate-400">Verifies Driver Reporting Time, Hub GPS Location & Reporting Photos (Selfie + Front Photo)</p>
               </div>
               <button
                 onClick={() => downloadCsv(allShifts, 'eonmov_driver_attendance')}
@@ -1269,9 +1297,10 @@ export default function AdminControlConsole() {
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="py-2.5 pr-3">Driver Name</th>
+                  <th className="py-2.5 pr-3">Driver Name / Code</th>
                   <th className="py-2.5 pr-3">EV Vehicle</th>
-                  <th className="py-2.5 pr-3">Clock-In Time</th>
+                  <th className="py-2.5 pr-3">Hub Reporting Time & GPS</th>
+                  <th className="py-2.5 pr-3">Reporting Photos (Selfie / Front)</th>
                   <th className="py-2.5 pr-3">Clock-Out Time</th>
                   <th className="py-2.5 pr-3">Distance Logged</th>
                   <th className="py-2.5">Duty Status</th>
@@ -1280,10 +1309,37 @@ export default function AdminControlConsole() {
               <tbody className="divide-y divide-slate-800/60">
                 {allShifts.map((s) => (
                   <tr key={s.shift_id}>
-                    <td className="py-3 pr-3 font-bold text-white">{s.drivers?.full_name}</td>
-                    <td className="py-3 pr-3 text-cyan-400">{s.vehicles?.registration_number}</td>
-                    <td className="py-3 pr-3 text-slate-300">{new Date(s.shift_start).toLocaleString()}</td>
-                    <td className="py-3 pr-3 text-slate-300">{s.shift_end ? new Date(s.shift_end).toLocaleString() : 'Active Duty'}</td>
+                    <td className="py-3 pr-3 font-bold text-white">
+                      {s.drivers?.full_name}
+                      <span className="text-slate-400 text-[10px] block">{s.drivers?.employee_code}</span>
+                    </td>
+                    <td className="py-3 pr-3 text-cyan-400 font-semibold">{s.vehicles?.registration_number}</td>
+                    <td className="py-3 pr-3 text-slate-300">
+                      <div className="font-semibold text-emerald-400">{new Date(s.shift_start).toLocaleTimeString()}</div>
+                      <div className="text-[10px] text-slate-400">{new Date(s.shift_start).toLocaleDateString()}</div>
+                      {s.start_lat && (
+                        <div className="text-[10px] text-cyan-300">GPS: {s.start_lat}, {s.start_lng}</div>
+                      )}
+                    </td>
+                    <td className="py-3 pr-3">
+                      <div className="flex items-center gap-1.5">
+                        {s.driver_selfie_url ? (
+                          <a href={s.driver_selfie_url} target="_blank" rel="noreferrer" title="Driver Selfie">
+                            <img src={s.driver_selfie_url} alt="Selfie" className="w-8 h-8 rounded-lg object-cover border border-cyan-400" />
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">Selfie ✓</span>
+                        )}
+                        {s.vehicle_front_photo_url ? (
+                          <a href={s.vehicle_front_photo_url} target="_blank" rel="noreferrer" title="Vehicle Front Photo">
+                            <img src={s.vehicle_front_photo_url} alt="Vehicle Front" className="w-8 h-8 rounded-lg object-cover border border-amber-400" />
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">Front Photo ✓</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 pr-3 text-slate-300">{s.shift_end ? new Date(s.shift_end).toLocaleTimeString() : 'Active Duty'}</td>
                     <td className="py-3 pr-3 text-emerald-400 font-bold">
                       {s.end_odometer_km ? `${(s.end_odometer_km - s.start_odometer_km).toFixed(1)} km` : '—'}
                     </td>

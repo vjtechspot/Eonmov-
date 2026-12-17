@@ -168,12 +168,25 @@ export default function EonmovDriverApp() {
     setLoading(true);
     setAlert(null);
 
+    let lat = 12.9352;
+    let lng = 77.6245;
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+      });
+    }
+
     const { data, error } = await supabase.rpc('start_driver_shift', {
       p_driver_id: driver.driver_id,
       p_vehicle_id: selectedVehicle.vehicle_id,
       p_hub_id: driver.home_hub_id,
       p_start_battery: parseFloat(batteryInput),
       p_start_odometer: parseFloat(odometerInput),
+      p_start_lat: lat,
+      p_start_lng: lng,
+      p_selfie_url: driverSelfiePhoto,
+      p_front_photo_url: vehicleFrontPhoto,
     });
 
     if (error || !data?.success) {

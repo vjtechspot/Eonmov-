@@ -132,8 +132,17 @@ CREATE TABLE IF NOT EXISTS driver_shifts (
     start_odometer_km DECIMAL(10, 2) NOT NULL DEFAULT 0,
     end_odometer_km DECIMAL(10, 2),
     biometric_verified BOOLEAN DEFAULT TRUE,
-    shift_status VARCHAR(20) DEFAULT 'Active' CHECK (shift_status IN ('Active', 'Completed', 'Aborted'))
+    shift_status VARCHAR(20) DEFAULT 'Active' CHECK (shift_status IN ('Active', 'Completed', 'Aborted')),
+    start_lat DECIMAL(10, 7),
+    start_lng DECIMAL(10, 7),
+    driver_selfie_url TEXT,
+    vehicle_front_photo_url TEXT
 );
+
+ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS start_lat DECIMAL(10, 7);
+ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS start_lng DECIMAL(10, 7);
+ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS driver_selfie_url TEXT;
+ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS vehicle_front_photo_url TEXT;
 
 CREATE TABLE IF NOT EXISTS trips (
     trip_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -253,13 +262,17 @@ DROP FUNCTION IF EXISTS end_driver_shift CASCADE;
 DROP FUNCTION IF EXISTS sync_eicher_telemetry CASCADE;
 DROP FUNCTION IF EXISTS complete_trip_epod CASCADE;
 
--- 1. Start Driver Shift (Atomic Vehicle Lock)
+-- 1. Start Driver Shift (Atomic Vehicle Lock & GPS/Photos Reporting)
 CREATE OR REPLACE FUNCTION start_driver_shift(
     p_driver_id UUID,
     p_vehicle_id UUID,
     p_hub_id UUID,
     p_start_battery NUMERIC,
-    p_start_odometer NUMERIC
+    p_start_odometer NUMERIC,
+    p_start_lat NUMERIC DEFAULT NULL,
+    p_start_lng NUMERIC DEFAULT NULL,
+    p_selfie_url TEXT DEFAULT NULL,
+    p_front_photo_url TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -272,8 +285,14 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'message', 'Vehicle is not currently available for shift start.');
     END IF;
 
-    INSERT INTO driver_shifts (driver_id, vehicle_id, hub_id, start_battery_percent, start_odometer_km, shift_status)
-    VALUES (p_driver_id, p_vehicle_id, p_hub_id, p_start_battery, p_start_odometer, 'Active')
+    INSERT INTO driver_shifts (
+        driver_id, vehicle_id, hub_id, start_battery_percent, start_odometer_km, shift_status,
+        start_lat, start_lng, driver_selfie_url, vehicle_front_photo_url
+    )
+    VALUES (
+        p_driver_id, p_vehicle_id, p_hub_id, p_start_battery, p_start_odometer, 'Active',
+        p_start_lat, p_start_lng, p_selfie_url, p_front_photo_url
+    )
     RETURNING shift_id INTO v_shift_id;
 
     UPDATE vehicles SET status = 'On-Trip' WHERE vehicle_id = p_vehicle_id;
