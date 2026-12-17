@@ -13,6 +13,7 @@ import {
   Plus,
   Clock,
   ShieldCheck,
+  FileText,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient.js';
 import ActiveShiftOperations from './ActiveShiftOperations.jsx';
@@ -27,6 +28,9 @@ export default function EonmovDriverApp() {
   const [phone, setPhone] = useState('');
   const [loginPin, setLoginPin] = useState('');
 
+  // Active Driver App Page Tab: 'shift' | 'claims'
+  const [activeDriverTab, setActiveDriverTab] = useState('shift');
+
   // Pre-Shift Inspection & Verification State
   const [driverSelfiePhoto, setDriverSelfiePhoto] = useState('');
   const [vehicleFrontPhoto, setVehicleFrontPhoto] = useState('');
@@ -38,7 +42,6 @@ export default function EonmovDriverApp() {
 
   // Driver Claims & Expense Ledger State
   const [driverClaims, setDriverClaims] = useState([]);
-  const [showClaimForm, setShowClaimForm] = useState(false);
   const [claimType, setClaimType] = useState('Food Expenses');
   const [claimAmount, setClaimAmount] = useState('');
   const [claimNotes, setClaimNotes] = useState('');
@@ -231,7 +234,6 @@ export default function EonmovDriverApp() {
       setAlert({ type: 'error', text: 'Failed to submit claim request.' });
     } else {
       setAlert({ type: 'success', text: `${claimType} claim submitted for Manager approval!` });
-      setShowClaimForm(false);
       setClaimAmount('');
       setClaimNotes('');
       setClaimReceiptPhoto('');
@@ -295,28 +297,45 @@ export default function EonmovDriverApp() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-white p-4 pb-20">
-      <div className="max-w-lg mx-auto space-y-5">
+      <div className="max-w-lg mx-auto space-y-4">
+        {/* DRIVER HEADER */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
           <div>
             <p className="text-xs text-emerald-400 font-semibold">{driver.employee_code} • {driver.hubs?.city}</p>
             <h2 className="text-lg font-bold">{driver.full_name}</h2>
             <p className="text-xs text-slate-400">{driver.hubs?.hub_name}</p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowClaimForm(!showClaimForm)}
-              className="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1"
-            >
-              <DollarSign size={14} /> Claims ({driverClaims.length})
-            </button>
-            <button
-              onClick={() => { setDriver(null); setActiveShift(null); }}
-              className="p-2.5 rounded-xl bg-slate-800 text-slate-300 hover:text-red-400"
-              title="Logout"
-            >
-              <LogOut size={20} />
-            </button>
-          </div>
+          <button
+            onClick={() => { setDriver(null); setActiveShift(null); }}
+            className="p-2.5 rounded-xl bg-slate-800 text-slate-300 hover:text-red-400"
+            title="Logout"
+          >
+            <LogOut size={20} />
+          </button>
+        </div>
+
+        {/* DRIVER APP NAVIGATION TABS */}
+        <div className="grid grid-cols-2 gap-2 bg-slate-900 p-1.5 rounded-2xl border border-slate-800 text-xs font-bold">
+          <button
+            onClick={() => setActiveDriverTab('shift')}
+            className={`py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition ${
+              activeDriverTab === 'shift'
+                ? 'bg-[#8CC80A] text-slate-950 font-extrabold'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Truck size={15} /> Shift & Trips
+          </button>
+          <button
+            onClick={() => setActiveDriverTab('claims')}
+            className={`py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition ${
+              activeDriverTab === 'claims'
+                ? 'bg-amber-500 text-slate-950 font-extrabold'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Receipt size={15} /> Claims ({driverClaims.length})
+          </button>
         </div>
 
         {alert && (
@@ -330,96 +349,99 @@ export default function EonmovDriverApp() {
           </div>
         )}
 
-        {/* DRIVER EXPENSE CLAIM / SALARY ADVANCE DRAWER */}
-        {showClaimForm && (
-          <form onSubmit={handleSubmitClaim} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h4 className="font-bold text-amber-400 text-sm flex items-center gap-1.5">
-                <Receipt size={16} /> Driver Expense & Salary Advance Claim
+        {/* SEPARATE DRIVER PAGE: CLAIMS & SALARY ADVANCES */}
+        {activeDriverTab === 'claims' ? (
+          <div className="space-y-4">
+            <form onSubmit={handleSubmitClaim} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
+              <h4 className="font-bold text-amber-400 text-sm flex items-center gap-1.5 border-b border-slate-800 pb-3">
+                <Receipt size={16} /> Submit Expense Claim / Salary Advance
               </h4>
-              <button type="button" onClick={() => setShowClaimForm(false)} className="text-xs text-slate-400">
-                Close
-              </button>
-            </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block text-slate-400 mb-1">Claim Category</label>
-                <select
-                  value={claimType}
-                  onChange={(e) => setClaimType(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none"
-                >
-                  <option value="Salary Advance">Salary Advance Request</option>
-                  <option value="Food Expenses">Food & Trip Expenses</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Claim Category</label>
+                  <select
+                    value={claimType}
+                    onChange={(e) => setClaimType(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none"
+                  >
+                    <option value="Salary Advance">Salary Advance Request</option>
+                    <option value="Food Expenses">Food & Trip Expenses</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Amount (INR)</label>
+                  <input
+                    type="number"
+                    placeholder="e.g., 500"
+                    value={claimAmount}
+                    onChange={(e) => setClaimAmount(e.target.value)}
+                    required
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none font-bold text-amber-300"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1">Amount (INR)</label>
+                <label className="block text-xs text-slate-400 mb-1">Claim Notes / Reason</label>
                 <input
-                  type="number"
-                  placeholder="e.g., 500"
-                  value={claimAmount}
-                  onChange={(e) => setClaimAmount(e.target.value)}
+                  type="text"
+                  placeholder="e.g. Emergency advance / Trip highway meal bill"
+                  value={claimNotes}
+                  onChange={(e) => setClaimNotes(e.target.value)}
                   required
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none font-bold text-amber-300"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none text-xs"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Claim Notes / Reason</label>
-              <input
-                type="text"
-                placeholder="e.g. Emergency advance / Trip highway meal bill"
-                value={claimNotes}
-                onChange={(e) => setClaimNotes(e.target.value)}
-                required
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 outline-none text-xs"
-              />
-            </div>
+              <div>
+                <label className="block text-xs text-amber-300 mb-1 flex items-center gap-1">
+                  <Camera size={13} /> Attach Receipt / Bill Photo (Optional)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleFileUpload(e, setClaimReceiptPhoto)}
+                  className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:bg-slate-800 file:text-amber-300"
+                />
+                {claimReceiptPhoto && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <img src={claimReceiptPhoto} alt="Receipt" className="w-12 h-12 rounded-lg object-cover border border-amber-400" />
+                    <span className="text-[10px] text-emerald-400">✓ Receipt attached</span>
+                  </div>
+                )}
+              </div>
 
-            <div>
-              <label className="block text-xs text-amber-300 mb-1 flex items-center gap-1">
-                <Camera size={13} /> Attach Receipt / Bill Photo (Optional)
-              </label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleFileUpload(e, setClaimReceiptPhoto)}
-                className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:bg-slate-800 file:text-amber-300"
-              />
-              {claimReceiptPhoto && (
-                <div className="mt-2 flex items-center gap-2">
-                  <img src={claimReceiptPhoto} alt="Receipt" className="w-12 h-12 rounded-lg object-cover border border-amber-400" />
-                  <span className="text-[10px] text-emerald-400">✓ Receipt attached</span>
-                </div>
-              )}
-            </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+              >
+                Submit Claim for Operational Manager Approval
+              </button>
+            </form>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
-            >
-              Submit Claim for Operations Manager Approval
-            </button>
+            {/* CLAIMS HISTORY */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h5 className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                <FileText size={14} className="text-amber-400" /> Submitted Claims History ({driverClaims.length})
+              </h5>
 
-            {/* Claims History */}
-            {driverClaims.length > 0 && (
-              <div className="space-y-2 pt-3 border-t border-slate-800">
-                <h5 className="text-xs font-bold text-slate-400">Your Submitted Claim History</h5>
-                <div className="space-y-2 max-h-40 overflow-y-auto">
+              {driverClaims.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-3">No claim requests submitted yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto">
                   {driverClaims.map((c) => (
-                    <div key={c.claim_id} className="p-2.5 rounded-xl bg-slate-800/70 flex justify-between items-center text-xs">
+                    <div key={c.claim_id} className="p-3 rounded-xl bg-slate-800/70 flex justify-between items-center text-xs border border-slate-700/60">
                       <div>
-                        <span className="font-semibold text-white">{c.claim_type}</span>
-                        <p className="text-[10px] text-slate-400">{c.notes}</p>
+                        <span className="font-bold text-white">{c.claim_type}</span>
+                        <p className="text-[10px] text-slate-400 mt-0.5">{c.notes}</p>
+                        <span className="text-[9px] text-slate-500">{new Date(c.created_at).toLocaleDateString()}</span>
                       </div>
                       <div className="text-right">
-                        <span className="font-bold text-amber-300">₹{c.amount_inr}</span>
-                        <span className={`block text-[9px] px-2 py-0.5 rounded-full font-bold ${
+                        <span className="font-bold text-amber-300 text-sm">₹{c.amount_inr}</span>
+                        <span className={`block text-[9px] px-2 py-0.5 rounded-full font-bold mt-1 ${
                           c.status === 'Approved' ? 'bg-emerald-500/20 text-emerald-400' :
                           c.status === 'Rejected' ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-300'
                         }`}>
@@ -429,12 +451,11 @@ export default function EonmovDriverApp() {
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-          </form>
-        )}
-
-        {activeShift ? (
+              )}
+            </div>
+          </div>
+        ) : activeShift ? (
+          /* TAB 1: SHIFT & TRIPS PAGE */
           <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div>
@@ -523,7 +544,7 @@ export default function EonmovDriverApp() {
           <div className="space-y-4">
             <h3 className="font-semibold text-slate-300 flex items-center gap-2">
               <Truck size={18} className="text-emerald-400" />
-              Pre-Shift Vehicle Selection & Inspection ({availableVehicles.length})
+              Pre-Shift Vehicle Selection & Reporting Inspection ({availableVehicles.length})
             </h3>
 
             {availableVehicles.length === 0 ? (
@@ -564,13 +585,13 @@ export default function EonmovDriverApp() {
             {selectedVehicle && (
               <form onSubmit={handleStartShift} className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 space-y-4">
                 <h4 className="font-bold text-emerald-400">
-                  Pre-Shift Inspection & Vehicle Lock ({selectedVehicle.registration_number})
+                  Step 1: Reporting Verification & Vehicle Lock ({selectedVehicle.registration_number})
                 </h4>
 
                 {/* Pre-Shift Photo Inspections: Driver Selfie & Vehicle Front Photo */}
                 <div className="space-y-3 p-3 bg-slate-800/60 rounded-xl border border-slate-700">
                   <h5 className="text-xs font-bold text-cyan-400 flex items-center gap-1">
-                    <Camera size={14} /> Mandatory Pre-Shift Inspection Photos
+                    <Camera size={14} /> Mandatory Reporting Inspection Photos (Auto GPS Location)
                   </h5>
 
                   <div className="grid grid-cols-2 gap-3 text-xs">

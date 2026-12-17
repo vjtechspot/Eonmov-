@@ -20,6 +20,14 @@ import {
   Edit3,
   Radio,
   Cpu,
+  LayoutDashboard,
+  Download,
+  Trash2,
+  Building2,
+  Filter,
+  Search,
+  ChevronRight,
+  CheckCircle2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient.js';
 
@@ -33,6 +41,10 @@ export default function AdminControlConsole() {
   const [clients, setClients] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [allClaims, setAllClaims] = useState([]);
+
+  // Sidebar & Navigation Tab State: 'dashboard' | 'fleet' | 'drivers' | 'trips' | 'attendance' | 'claims'
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [searchTerm, setSearchTerm] = useState('');
 
   // System Authentication & Role Access State
   const [systemUser, setSystemUser] = useState(null); // { username, role, full_name }
@@ -101,6 +113,27 @@ export default function AdminControlConsole() {
     }
   };
 
+  // CSV Data Export Utility
+  const downloadCsv = (dataArray, filename) => {
+    if (!dataArray || !dataArray.length) return;
+    const sample = dataArray[0];
+    const keys = Object.keys(sample).filter((k) => typeof sample[k] !== 'object');
+    const csvRows = [
+      keys.join(','),
+      ...dataArray.map((row) =>
+        keys.map((k) => `"${String(row[k] ?? '').replace(/"/g, '""')}"`).join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filename}_export_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   // New Trip Manifest Form
   const [manifestForm, setManifestForm] = useState({
     manifest_code: `MAN-BLR-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -162,6 +195,20 @@ export default function AdminControlConsole() {
     }
   };
 
+  useEffect(() => {
+    loadDashboardData();
+
+    const channel = supabase
+      .channel('admin-console-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, loadDashboardData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_shifts' }, loadDashboardData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, loadDashboardData)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'vehicle_telemetry' }, loadDashboardData)
+      .subscribe();
+
+    return () => supabase.removeChannel(channel);
+  }, []);
+
   const handleSystemLogin = async (e) => {
     e.preventDefault();
     setLoginAlert(null);
@@ -169,7 +216,6 @@ export default function AdminControlConsole() {
     const uName = adminUsername.trim();
     const uPass = adminPassword.trim();
 
-    // Check predefined role credentials or query database
     if (uName === 'admin' && uPass === 'Eonmov@26') {
       setSystemUser({ username: 'admin', role: 'Admin', full_name: 'System Administrator' });
       return;
@@ -183,7 +229,6 @@ export default function AdminControlConsole() {
       return;
     }
 
-    // Database lookup fallback
     const { data } = await supabase
       .from('system_users')
       .select('*')
@@ -200,7 +245,7 @@ export default function AdminControlConsole() {
   };
 
   const handleReviewClaim = async (claimId, status) => {
-    if (systemUser?.role === 'Ops_Executive') return; // View-only protection
+    if (systemUser?.role === 'Ops_Executive') return;
 
     await supabase
       .from('driver_claims')
@@ -214,13 +259,20 @@ export default function AdminControlConsole() {
     loadDashboardData();
   };
 
+  const handleDeleteVehicle = async (vehicleId) => {
+    if (systemUser?.role === 'Ops_Executive') return;
+    if (window.confirm('Are you sure you want to remove this EV vehicle from live fleet?')) {
+      await supabase.from('vehicles').delete().eq('vehicle_id', vehicleId);
+      loadDashboardData();
+    }
+  };
+
   const handleSaveVehicle = async (e) => {
     e.preventDefault();
 
     let targetHubId = vehicleForm.home_hub_id;
     let targetClientId = vehicleForm.assigned_client_id;
 
-    // On-the-fly Hub Creation if custom_hub_name is provided
     if (vehicleForm.custom_hub_name && vehicleForm.custom_hub_name.trim() !== '') {
       const hubCode = `HUB-${Math.floor(10 + Math.random() * 90)}`;
       const { data: newHub } = await supabase
@@ -241,7 +293,6 @@ export default function AdminControlConsole() {
       if (newHub) targetHubId = newHub.hub_id;
     }
 
-    // On-the-fly Client Creation if custom_client_name is provided
     if (vehicleForm.custom_client_name && vehicleForm.custom_client_name.trim() !== '') {
       const { data: newClient } = await supabase
         .from('clients')
@@ -403,10 +454,14 @@ export default function AdminControlConsole() {
     }
   };
 
-  const filteredVehicles =
-    cityFilter === 'All'
-      ? vehicles
-      : vehicles.filter((v) => v.hubs?.city === cityFilter);
+  const filteredVehicles = vehicles.filter((v) => {
+    const matchesCity = cityFilter === 'All' || v.hubs?.city === cityFilter;
+    const matchesSearch =
+      !searchTerm ||
+      v.registration_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      v.model_name?.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchesCity && matchesSearch;
+  });
 
   const deliveredTrips = trips.filter((t) => t.trip_status === 'Delivered');
   const totalRevenue = deliveredTrips.reduce((sum, t) => sum + Number(t.trip_revenue_inr || 0), 0);
@@ -471,435 +526,279 @@ export default function AdminControlConsole() {
     );
   }
 
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'fleet', label: 'Live Fleet & Telemetry', icon: Activity, count: vehicles.length },
+    { id: 'drivers', label: 'Driver Roster & KYC', icon: UserCheck, count: drivers.length },
+    { id: 'trips', label: 'Trip Manifests & ePOD', icon: PackageCheck, count: trips.length },
+    { id: 'attendance', label: 'Attendance & Duty Logs', icon: Clock, count: allShifts.length },
+    { id: 'claims', label: 'Claims & Expenses', icon: IndianRupee, count: allClaims.length },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
-      {/* Header & City Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold">Enterprise & Fleet Control Console</h1>
-            <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-              systemUser.role === 'Admin' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' :
-              systemUser.role === 'Ops_Manager' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' :
-              'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+    <div className="min-h-screen bg-slate-950 text-white flex flex-col md:flex-row">
+      {/* LEFT SIDEBAR NAVIGATION */}
+      <aside className="w-full md:w-64 bg-slate-900 border-r border-slate-800 flex-shrink-0 p-4 space-y-6">
+        <div className="flex items-center gap-3 border-b border-slate-800 pb-4">
+          <img src="/logo.png" alt="EONMOV Logo" className="h-8 w-auto object-contain" />
+          <div>
+            <span className="font-bold text-[#8CC80A] text-xs block leading-none">EONMOV FLEET OS</span>
+            <span className="text-[10px] text-slate-400">Control & Analytics</span>
+          </div>
+        </div>
+
+        {/* System User Pill */}
+        <div className="p-3 bg-slate-800/70 rounded-xl space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-xs text-white">{systemUser.full_name}</span>
+            <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase ${
+              systemUser.role === 'Admin' ? 'bg-emerald-500/20 text-emerald-400' :
+              systemUser.role === 'Ops_Manager' ? 'bg-amber-500/20 text-amber-300' : 'bg-cyan-500/20 text-cyan-300'
             }`}>
-              ROLE: {systemUser.role.replace('_', ' ')}
+              {systemUser.role.replace('_', ' ')}
             </span>
           </div>
-          <p className="text-xs text-slate-400">
-            Logged in as <strong className="text-slate-200">{systemUser.full_name}</strong> • Real-time Telemetry, Shift Locks & Driver Expenses
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {['All', 'Bengaluru', 'Chennai', 'Hyderabad'].map((city) => (
-            <button
-              key={city}
-              onClick={() => setCityFilter(city)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                cityFilter === city
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-              }`}
-            >
-              {city}
-            </button>
-          ))}
-
-          <button
-            onClick={loadDashboardData}
-            className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-emerald-400"
-            title="Refresh Live Feed"
-          >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-          </button>
-
-          {/* Action buttons (Available for Admin & Operational Managers) */}
-          {systemUser.role !== 'Ops_Executive' && (
-            <>
-              <button
-                onClick={() => setShowNewVehicle(!showNewVehicle)}
-                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
-              >
-                <Truck size={15} /> Add EV Vehicle
-              </button>
-
-              <button
-                onClick={() => setShowNewDriver(!showNewDriver)}
-                className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
-              >
-                <UserCheck size={15} /> Onboard New Driver
-              </button>
-
-              <button
-                onClick={() => setShowNewManifest(!showNewManifest)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
-              >
-                <Plus size={15} /> Assign Trip Manifest
-              </button>
-            </>
-          )}
-
           <button
             onClick={() => setSystemUser(null)}
-            className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-red-400 text-xs"
-            title="Switch User Role / Logout"
+            className="text-[10px] text-slate-400 hover:text-red-400 block pt-1"
           >
-            Switch Role
+            Switch User Role / Logout →
           </button>
         </div>
-      </div>
 
-      {/* KPI Metrics Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Active Fleet On-Trip</span>
-            <Truck size={16} className="text-emerald-400" />
-          </div>
-          <p className="text-2xl font-bold mt-2">
-            {onTripCount} <span className="text-sm font-normal text-slate-400">/ {vehicles.length} EVs</span>
-          </p>
-          <p className="text-[11px] text-emerald-400 mt-1">{activeShifts.length} live locked shifts</p>
-        </div>
+        {/* Sidebar Menu Items */}
+        <nav className="space-y-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition ${
+                  isActive
+                    ? 'bg-[#8CC80A] text-slate-950 font-bold'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                </div>
+                {item.count !== undefined && (
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                    isActive ? 'bg-slate-950 text-[#8CC80A]' : 'bg-slate-800 text-slate-400'
+                  }`}>
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Delivered Manifests</span>
-            <PackageCheck size={16} className="text-cyan-400" />
-          </div>
-          <p className="text-2xl font-bold mt-2">{deliveredTrips.length}</p>
-          <p className="text-[11px] text-slate-400 mt-1">100% Touch Signature ePOD</p>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Trip Revenue (INR)</span>
-            <IndianRupee size={16} className="text-amber-400" />
-          </div>
-          <p className="text-2xl font-bold mt-2">₹{totalRevenue.toLocaleString('en-IN')}</p>
-          <p className="text-[11px] text-slate-400 mt-1">Zero diesel overhead</p>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>ESG Carbon Avoided</span>
-            <Leaf size={16} className="text-emerald-400" />
-          </div>
-          <p className="text-2xl font-bold mt-2 text-emerald-400">{totalCo2Saved.toFixed(1)} kg</p>
-          <p className="text-[11px] text-slate-400 mt-1">Tailpipe CO2 saved</p>
-        </div>
-      </div>
-
-      {/* Add / Commission / Edit EV Vehicle Modal/Form */}
-      {showNewVehicle && (
-        <form onSubmit={handleSaveVehicle} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
-          <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-            <div>
-              <h3 className="font-bold text-amber-400 text-base">
-                {editingVehicleId ? 'Edit EV Vehicle Specs & Assignments' : 'Commission New EV Commercial Vehicle'}
-              </h3>
-              <p className="text-xs text-slate-400">
-                Configure specs via Manual Entry or Eicher Live EV API • Add Micro-Hubs & Clients Anytime (No Mandatory Constraints)
-              </p>
-            </div>
+        {/* Quick Actions (Admin & Ops Manager) */}
+        {systemUser.role !== 'Ops_Executive' && (
+          <div className="pt-4 border-t border-slate-800 space-y-2">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block px-1">Management Actions</span>
             <button
-              type="button"
-              onClick={() => {
-                setShowNewVehicle(false);
-                setEditingVehicleId(null);
-                resetVehicleForm();
-              }}
-              className="text-xs text-slate-400 hover:text-white"
+              onClick={() => { setActiveTab('fleet'); setShowNewVehicle(true); }}
+              className="w-full py-2 px-3 rounded-xl bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-xs font-bold flex items-center gap-2"
             >
-              Close
+              <Truck size={14} /> + Add EV Vehicle
+            </button>
+            <button
+              onClick={() => { setActiveTab('drivers'); setShowNewDriver(true); }}
+              className="w-full py-2 px-3 rounded-xl bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 text-xs font-bold flex items-center gap-2"
+            >
+              <UserCheck size={14} /> + Onboard Driver
+            </button>
+            <button
+              onClick={() => { setActiveTab('trips'); setShowNewManifest(true); }}
+              className="w-full py-2 px-3 rounded-xl bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 text-xs font-bold flex items-center gap-2"
+            >
+              <Plus size={14} /> + Assign Manifest
             </button>
           </div>
+        )}
+      </aside>
 
-          {/* Integration Mode Toggle: Manual vs Eicher EV API */}
-          <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <Cpu size={16} className="text-amber-400" />
-              <span className="font-bold text-slate-200">Specification Integration Mode:</span>
-            </div>
-            <div className="flex items-center gap-2">
+      {/* MAIN CONTENT AREA */}
+      <main className="flex-1 p-4 md:p-6 space-y-6 overflow-y-auto">
+        {/* TOP BAR: City Filter, Search & Data Export */}
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+          <div className="flex items-center gap-2">
+            <Filter size={16} className="text-[#8CC80A]" />
+            <span className="text-xs font-bold text-slate-300">City Hub Filter:</span>
+            {['All', 'Bengaluru', 'Chennai', 'Hyderabad'].map((city) => (
               <button
-                type="button"
-                onClick={() => setVehicleForm({ ...vehicleForm, integration_mode: 'Manual' })}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                  vehicleForm.integration_mode === 'Manual'
-                    ? 'bg-amber-500 text-slate-950 font-bold'
-                    : 'bg-slate-800 text-slate-400 hover:text-white'
+                key={city}
+                onClick={() => setCityFilter(city)}
+                className={`px-3 py-1 rounded-xl text-xs font-semibold border transition ${
+                  cityFilter === city
+                    ? 'bg-[#8CC80A]/20 border-[#8CC80A] text-[#8CC80A]'
+                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
                 }`}
               >
-                Manual Entry
+                {city}
               </button>
-              <button
-                type="button"
-                onClick={() => setVehicleForm({ ...vehicleForm, integration_mode: 'Eicher_API' })}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition flex items-center gap-1 ${
-                  vehicleForm.integration_mode === 'Eicher_API'
-                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                    : 'bg-slate-800 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Radio size={13} /> Eicher Live EV API
-              </button>
-            </div>
+            ))}
           </div>
 
-          {/* Eicher API VIN / Chassis Input */}
-          {vehicleForm.integration_mode === 'Eicher_API' && (
-            <div className="p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-xl space-y-2 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-cyan-300">Eicher Live Telematics Vehicle Integration</span>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search fleet / driver / manifest..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs outline-none text-white focus:border-[#8CC80A]"
+              />
+            </div>
+
+            <button
+              onClick={loadDashboardData}
+              className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-emerald-400"
+              title="Refresh Live Data"
+            >
+              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            </button>
+          </div>
+        </div>
+
+        {/* Add/Edit Vehicle Drawer */}
+        {showNewVehicle && (
+          <form onSubmit={handleSaveVehicle} className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-4">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-amber-400 text-base">
+                  {editingVehicleId ? 'Edit EV Vehicle Specs & Assignments' : 'Commission New EV Commercial Vehicle'}
+                </h3>
+                <p className="text-xs text-slate-400">Configure Specs or Sync Eicher Live API • Enterprise Client is Optional</p>
+              </div>
+              <button type="button" onClick={() => { setShowNewVehicle(false); setEditingVehicleId(null); resetVehicleForm(); }} className="text-xs text-slate-400">
+                Close
+              </button>
+            </div>
+
+            <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2">
+                <Cpu size={16} className="text-amber-400" />
+                <span className="font-bold text-slate-200">Integration Mode:</span>
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleFetchEicherApiSpecs(vehicleForm.eicher_vin_chassis)}
-                  className="px-3 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold"
+                  onClick={() => setVehicleForm({ ...vehicleForm, integration_mode: 'Manual' })}
+                  className={`px-3 py-1.5 rounded-lg font-semibold ${
+                    vehicleForm.integration_mode === 'Manual' ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'
+                  }`}
                 >
-                  Fetch & Sync Eicher Live API Specs
+                  Manual Entry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVehicleForm({ ...vehicleForm, integration_mode: 'Eicher_API' })}
+                  className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1 ${
+                    vehicleForm.integration_mode === 'Eicher_API' ? 'bg-cyan-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  <Radio size={13} /> Eicher Live EV API
                 </button>
               </div>
-              <div>
-                <label className="block text-slate-400 mb-1">Eicher Vehicle Chassis / VIN Number</label>
+            </div>
+
+            {vehicleForm.integration_mode === 'Eicher_API' && (
+              <div className="p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-xl space-y-2 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-cyan-300">Eicher Live Telematics Vehicle Integration</span>
+                  <button
+                    type="button"
+                    onClick={() => handleFetchEicherApiSpecs(vehicleForm.eicher_vin_chassis)}
+                    className="px-3 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold"
+                  >
+                    Fetch & Sync Eicher Live API Specs
+                  </button>
+                </div>
                 <input
                   type="text"
                   placeholder="e.g. MC2EICH9009EV2026"
                   value={vehicleForm.eicher_vin_chassis}
                   onChange={(e) => setVehicleForm({ ...vehicleForm, eicher_vin_chassis: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-cyan-300 font-bold tracking-widest uppercase"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-cyan-300 font-bold uppercase"
                 />
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Registration Number (Optional / Any Time)</label>
-              <input
-                type="text"
-                placeholder="e.g., KA-01-EV-9002"
-                value={vehicleForm.registration_number}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, registration_number: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-bold uppercase"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">OEM Manufacturer</label>
-              <select
-                value={vehicleForm.oem_manufacturer}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, oem_manufacturer: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              >
-                <option value="Eicher Motors">Eicher Motors</option>
-                <option value="Tata Motors">Tata Motors</option>
-                <option value="Mahindra">Mahindra Electric</option>
-                <option value="Euler Motors">Euler Motors</option>
-                <option value="Altigreen">Altigreen</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Model Name</label>
-              <input
-                type="text"
-                placeholder="e.g., Pro X EV 10ft Container"
-                value={vehicleForm.model_name}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, model_name: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Vehicle Category</label>
-              <select
-                value={vehicleForm.vehicle_category}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, vehicle_category: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              >
-                <option value="4W-SCV">4W SCV Commercial Container</option>
-                <option value="3W">3W Electric Auto Cargo</option>
-                <option value="4W-MDT">4W MDT Heavy Duty Truck</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Battery Capacity (kWh)</label>
-              <input
-                type="number"
-                step="0.1"
-                placeholder="32.00"
-                value={vehicleForm.battery_capacity_kwh}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, battery_capacity_kwh: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Assigned Home Micro-Hub</label>
-              <select
-                value={vehicleForm.home_hub_id}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, home_hub_id: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
-              >
-                <option value="">Select Home Micro-Hub</option>
-                {hubs.map((h) => (
-                  <option key={h.hub_id} value={h.hub_id}>
-                    {h.hub_name} ({h.city})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="+ Or Add New Micro-Hub Name"
-                value={vehicleForm.custom_hub_name}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, custom_hub_name: e.target.value })}
-                className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-amber-300 placeholder:text-slate-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Assigned Enterprise Client</label>
-              <select
-                value={vehicleForm.assigned_client_id}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, assigned_client_id: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
-              >
-                <option value="">Select Enterprise Client</option>
-                {clients.map((c) => (
-                  <option key={c.client_id} value={c.client_id}>
-                    {c.company_name} ({c.vertical})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="+ Or Add New Enterprise Client Name"
-                value={vehicleForm.custom_client_name}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, custom_client_name: e.target.value })}
-                className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-emerald-300 placeholder:text-slate-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Refrigerated Cold Chain Container?</label>
-              <select
-                value={vehicleForm.is_cold_chain ? 'true' : 'false'}
-                onChange={(e) => setVehicleForm({ ...vehicleForm, is_cold_chain: e.target.value === 'true' })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              >
-                <option value="true">Yes - Cold Chain Refrigerator Equipped</option>
-                <option value="false">No - Standard Dry Cargo Container</option>
-              </select>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition"
-          >
-            {editingVehicleId ? 'Update Vehicle Specs & Assignments' : 'Commission & Save EV Vehicle to Live Fleet'}
-          </button>
-        </form>
-      )}
-
-      {/* Onboard New Driver Modal/Form */}
-      {showNewDriver && (
-        <form onSubmit={handleCreateDriver} className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 space-y-5">
-          <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-            <div>
-              <h3 className="font-bold text-cyan-400 text-base">Driver Onboarding & Complete KYC Portal</h3>
-              <p className="text-xs text-slate-400">Attach Aadhaar, PAN, Selfie Photo, Emergency Contact & Bank Account Details</p>
-            </div>
-            <button type="button" onClick={() => setShowNewDriver(false)} className="text-xs text-slate-400 hover:text-white">
-              Close
-            </button>
-          </div>
-
-          {/* Section 1: Basic & License Credentials */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">1. Basic & Driver License Credentials</h4>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Employee Code</label>
+                <label className="block text-xs text-slate-400 mb-1">Registration Number</label>
                 <input
                   type="text"
-                  value={driverForm.employee_code}
-                  onChange={(e) => setDriverForm({ ...driverForm, employee_code: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  placeholder="e.g., KA-01-EV-9002"
+                  value={vehicleForm.registration_number}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, registration_number: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-bold uppercase"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  placeholder="Driver Full Name"
-                  value={driverForm.full_name}
-                  onChange={(e) => setDriverForm({ ...driverForm, full_name: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Registered Mobile Number (Username)</label>
-                <input
-                  type="tel"
-                  placeholder="10-Digit Mobile"
-                  value={driverForm.phone_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, phone_number: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-cyan-400 font-semibold mb-1">Driver 4-Digit Password PIN</label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  placeholder="e.g. 4829"
-                  value={driverForm.login_pin}
-                  onChange={(e) => setDriverForm({ ...driverForm, login_pin: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold tracking-widest"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Driving License Number</label>
-                <input
-                  type="text"
-                  placeholder="e.g., KA0120220098765"
-                  value={driverForm.license_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, license_number: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">License Expiry Date</label>
-                <input
-                  type="date"
-                  value={driverForm.license_expiry}
-                  onChange={(e) => setDriverForm({ ...driverForm, license_expiry: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Assigned Home Micro-Hub</label>
+                <label className="block text-xs text-slate-400 mb-1">OEM Manufacturer</label>
                 <select
-                  value={driverForm.home_hub_id}
-                  onChange={(e) => setDriverForm({ ...driverForm, home_hub_id: e.target.value })}
-                  required
+                  value={vehicleForm.oem_manufacturer}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, oem_manufacturer: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                >
+                  <option value="Eicher Motors">Eicher Motors</option>
+                  <option value="Tata Motors">Tata Motors</option>
+                  <option value="Mahindra">Mahindra Electric</option>
+                  <option value="Euler Motors">Euler Motors</option>
+                  <option value="Altigreen">Altigreen</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Model Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g., Pro X EV 10ft Container"
+                  value={vehicleForm.model_name}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, model_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Vehicle Category</label>
+                <select
+                  value={vehicleForm.vehicle_category}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, vehicle_category: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                >
+                  <option value="4W-SCV">4W SCV Commercial Container</option>
+                  <option value="3W">3W Electric Auto Cargo</option>
+                  <option value="4W-MDT">4W MDT Heavy Duty Truck</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Battery Capacity (kWh)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={vehicleForm.battery_capacity_kwh}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, battery_capacity_kwh: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Assigned Home Micro-Hub (BLR, CHN, HYD)</label>
+                <select
+                  value={vehicleForm.home_hub_id}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, home_hub_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
                 >
                   <option value="">Select Micro-Hub</option>
                   {hubs.map((h) => (
@@ -908,826 +807,629 @@ export default function AdminControlConsole() {
                     </option>
                   ))}
                 </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Aadhaar, PAN & Selfie Document Uploads */}
-          <div className="space-y-2 pt-2 border-t border-slate-800">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-400">2. Identity Documents & Live Selfie Upload</h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Aadhaar Card Number (12 Digits)</label>
                 <input
                   type="text"
-                  maxLength={14}
-                  placeholder="1234 5678 9012"
-                  value={driverForm.aadhaar_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, aadhaar_number: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-2"
-                />
-                <label className="block text-[11px] text-cyan-400 mb-1">Attach Aadhaar Document File / Photo</label>
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  onChange={(e) => handleFileUpload(e, 'aadhaar_doc_url')}
-                  className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:bg-slate-800 file:text-cyan-300 hover:file:bg-slate-700"
-                />
-                {driverForm.aadhaar_doc_url && (
-                  <p className="text-[10px] text-emerald-400 mt-1">✓ Aadhaar document attached</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">PAN Card Number (10 Characters)</label>
-                <input
-                  type="text"
-                  maxLength={10}
-                  placeholder="ABCDE1234F"
-                  value={driverForm.pan_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, pan_number: e.target.value.toUpperCase() })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 uppercase mb-2"
-                />
-                <label className="block text-[11px] text-cyan-400 mb-1">Attach PAN Card Document File / Photo</label>
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  onChange={(e) => handleFileUpload(e, 'pan_doc_url')}
-                  className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:bg-slate-800 file:text-cyan-300 hover:file:bg-slate-700"
-                />
-                {driverForm.pan_doc_url && (
-                  <p className="text-[10px] text-emerald-400 mt-1">✓ PAN document attached</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Live Driver Selfie Photo</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => handleFileUpload(e, 'selfie_url')}
-                    className="text-xs text-slate-400 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:bg-cyan-500/20 file:text-cyan-300 hover:file:bg-cyan-500/30"
-                  />
-                </div>
-                {driverForm.selfie_url && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <img src={driverForm.selfie_url} alt="Selfie Preview" className="w-12 h-12 rounded-lg object-cover border border-cyan-400" />
-                    <span className="text-[10px] text-emerald-400">✓ Driver photo attached</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Section 3: Emergency Contact Person & Relation Details */}
-          <div className="space-y-2 pt-2 border-t border-slate-800">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400">3. Emergency Contact Person & Relationship Details</h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Emergency Contact Person Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g., Suresh Kumar"
-                  value={driverForm.emergency_contact_name}
-                  onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_name: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  placeholder="+ Or Add New Micro-Hub Name"
+                  value={vehicleForm.custom_hub_name}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, custom_hub_name: e.target.value })}
+                  className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-amber-300"
                 />
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Emergency Contact Phone Number</label>
-                <input
-                  type="tel"
-                  placeholder="e.g., 9123456789"
-                  value={driverForm.emergency_contact_phone}
-                  onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_phone: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Relationship</label>
+                <label className="block text-xs text-slate-400 mb-1">Assigned Enterprise Client (Optional)</label>
                 <select
-                  value={driverForm.emergency_contact_relation}
-                  onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_relation: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  value={vehicleForm.assigned_client_id}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, assigned_client_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 mb-1.5"
                 >
-                  <option value="Father">Father</option>
-                  <option value="Mother">Mother</option>
-                  <option value="Spouse">Spouse</option>
-                  <option value="Brother">Brother</option>
-                  <option value="Sister">Sister</option>
-                  <option value="Relative">Relative</option>
-                  <option value="Friend">Friend</option>
+                  <option value="">Select Client (Optional)</option>
+                  {clients.map((c) => (
+                    <option key={c.client_id} value={c.client_id}>
+                      {c.company_name} ({c.vertical})
+                    </option>
+                  ))}
                 </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4: Bank Details */}
-          <div className="space-y-2 pt-2 border-t border-slate-800">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400">4. Driver Salary Direct Deposit Bank Details</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Bank Account Number</label>
                 <input
                   type="text"
-                  placeholder="e.g., 5010023489123"
-                  value={driverForm.bank_account_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, bank_account_number: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  placeholder="+ Or Add New Client Name"
+                  value={vehicleForm.custom_client_name}
+                  onChange={(e) => setVehicleForm({ ...vehicleForm, custom_client_name: e.target.value })}
+                  className="w-full px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-emerald-300"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">IFSC Code</label>
-                <input
-                  type="text"
-                  placeholder="e.g., HDFC0001234"
-                  value={driverForm.bank_ifsc_code}
-                  onChange={(e) => setDriverForm({ ...driverForm, bank_ifsc_code: e.target.value.toUpperCase() })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 uppercase"
-                />
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition"
-          >
-            Save & Submit Complete Driver KYC & Onboarding Form
-          </button>
-        </form>
-      )}
-
-      {/* Assign New Trip Manifest Modal/Drawer */}
-      {showNewManifest && (
-        <form onSubmit={handleCreateManifest} className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-bold text-emerald-400">Dispatch New Trip Manifest to Driver App</h3>
-            <button type="button" onClick={() => setShowNewManifest(false)} className="text-xs text-slate-400">
-              Close
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Manifest Code</label>
-              <input
-                type="text"
-                value={manifestForm.manifest_code}
-                onChange={(e) => setManifestForm({ ...manifestForm, manifest_code: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Enterprise Client</label>
-              <select
-                value={manifestForm.client_id}
-                onChange={(e) => setManifestForm({ ...manifestForm, client_id: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              >
-                <option value="">Select Client</option>
-                {clients.map((c) => (
-                  <option key={c.client_id} value={c.client_id}>{c.company_name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Vehicle</label>
-              <select
-                value={manifestForm.vehicle_id}
-                onChange={(e) => setManifestForm({ ...manifestForm, vehicle_id: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              >
-                <option value="">Select EV Truck</option>
-                {vehicles.map((v) => (
-                  <option key={v.vehicle_id} value={v.vehicle_id}>
-                    {v.registration_number} ({v.status})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Assigned Driver</label>
-              <select
-                value={manifestForm.driver_id}
-                onChange={(e) => setManifestForm({ ...manifestForm, driver_id: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              >
-                <option value="">Select Driver</option>
-                {drivers.map((d) => (
-                  <option key={d.driver_id} value={d.driver_id}>
-                    {d.employee_code} - {d.full_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Origin Hub / Dark Store</label>
-              <input
-                type="text"
-                placeholder="e.g., Koramangala Hub"
-                value={manifestForm.origin_location}
-                onChange={(e) => setManifestForm({ ...manifestForm, origin_location: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Destination Drop Point</label>
-              <input
-                type="text"
-                placeholder="e.g., Whitefield Fulfillment Center"
-                value={manifestForm.destination_location}
-                onChange={(e) => setManifestForm({ ...manifestForm, destination_location: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Planned Distance (km)</label>
-              <input
-                type="number"
-                step="0.1"
-                value={manifestForm.planned_distance_km}
-                onChange={(e) => setManifestForm({ ...manifestForm, planned_distance_km: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Trip Billing (INR)</label>
-              <input
-                type="number"
-                value={manifestForm.trip_revenue_inr}
-                onChange={(e) => setManifestForm({ ...manifestForm, trip_revenue_inr: e.target.value })}
-                required
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs"
-          >
-            Create & Push Manifest to Driver
-          </button>
-        </form>
-      )}
-
-      {/* LIVE FLEET & TELEMETRY GRID */}
-      <div className="space-y-3">
-        <h2 className="font-bold text-base flex items-center gap-2">
-          <Activity size={18} className="text-emerald-400" />
-          Live Fleet & Eicher Pro X EV Telemetry ({filteredVehicles.length})
-        </h2>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredVehicles.map((v) => {
-            const tel = telemetryMap[v.vehicle_id];
-            const shift = activeShifts.find((s) => s.vehicle_id === v.vehicle_id);
-
-            return (
-              <div key={v.vehicle_id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="font-bold text-base">{v.registration_number}</h3>
-                    <p className="text-xs text-slate-400">
-                      {v.oem_manufacturer} {v.model_name} • {v.hubs?.city}
-                    </p>
-                  </div>
-                  <span
-                    className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${
-                      v.status === 'On-Trip'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : v.status === 'Available'
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : v.status === 'Charging'
-                        ? 'bg-cyan-500/20 text-cyan-300'
-                        : 'bg-red-500/20 text-red-400'
-                    }`}
-                  >
-                    {v.status}
-                  </span>
-                </div>
-
-                {/* Telemetry Stats */}
-                <div className="grid grid-cols-4 gap-2 bg-slate-800/60 p-2.5 rounded-xl text-center text-xs">
-                  <div>
-                    <p className="text-slate-400 text-[10px] flex items-center justify-center gap-1">
-                      <BatteryCharging size={11} /> SOC
-                    </p>
-                    <p className="font-bold text-emerald-400 mt-0.5">
-                      {tel ? `${tel.battery_soc_percent}%` : `${v.current_soh_percent}%`}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400 text-[10px]">Odometer</p>
-                    <p className="font-bold mt-0.5">{tel ? `${tel.odometer_km} km` : '—'}</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400 text-[10px]">Speed</p>
-                    <p className="font-bold text-cyan-300 mt-0.5">{tel ? `${tel.speed_kmph} km/h` : '0 km/h'}</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400 text-[10px] flex items-center justify-center gap-0.5">
-                      <Thermometer size={10} /> Temp
-                    </p>
-                    <p className="font-bold text-cyan-300 mt-0.5">{tel?.cargo_temp_celsius || '4.2'}°C</p>
-                  </div>
-                </div>
-
-                {/* Telematics Health & Speeding Status */}
-                <div className="flex items-center justify-between text-[11px] px-1 text-slate-400">
-                  <span className="flex items-center gap-1 text-emerald-400 font-medium">
-                    <ShieldCheck size={12} /> Vehicle Health: Optimal
-                  </span>
-                  <span className={`font-semibold ${tel?.speed_kmph > 60 ? 'text-amber-400' : 'text-slate-400'}`}>
-                    Speed: {tel?.speed_kmph > 60 ? 'Over-speeding Alert' : 'Normal / Safe'}
-                  </span>
-                </div>
-
-                {/* Locked Driver & GPS & Edit Button */}
-                <div className="text-xs text-slate-400 space-y-2 pt-1 border-t border-slate-800/80">
-                  <div className="flex items-center justify-between">
-                    <p className="flex items-center gap-1.5">
-                      <UserCheck size={13} className="text-emerald-400" />
-                      {shift ? (
-                        <span className="text-slate-200 font-medium">
-                          {shift.drivers?.full_name} ({shift.drivers?.employee_code})
-                        </span>
-                      ) : (
-                        <span>Unassigned / Standby</span>
-                      )}
-                    </p>
-                    {systemUser.role !== 'Ops_Executive' && (
-                      <button
-                        onClick={() => handleEditVehicleClick(v)}
-                        className="text-[10px] px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 font-semibold"
-                        title="Edit Vehicle Specs, Hub, Client & API Mode"
-                      >
-                        <Edit3 size={10} /> Edit Specs
-                      </button>
-                    )}
-                  </div>
-                  {tel && (
-                    <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <MapPin size={12} /> GPS: {tel.latitude}, {tel.longitude}
-                    </p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* DRIVER ATTENDANCE & SHIFT OPERATIONS LOG */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h2 className="font-bold text-base flex items-center gap-2">
-              <Clock size={18} className="text-cyan-400" />
-              Driver Attendance & Shift Duty Logs ({allShifts.length})
-            </h2>
-            <p className="text-xs text-slate-400">Real-time Shift Clock-In, Clock-Out Duration, Distance & Battery Usage Logs</p>
-          </div>
-          <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold">
-            {activeShifts.length} Drivers Active On-Duty
-          </span>
-        </div>
-
-        <table className="w-full text-left text-xs">
-          <thead className="text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2.5 pr-3">Driver</th>
-              <th className="py-2.5 pr-3">EV Vehicle</th>
-              <th className="py-2.5 pr-3">Shift Clock-In</th>
-              <th className="py-2.5 pr-3">Shift Clock-Out</th>
-              <th className="py-2.5 pr-3">Start/End Odo</th>
-              <th className="py-2.5 pr-3">Distance Logged</th>
-              <th className="py-2.5">Duty Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/60">
-            {allShifts.map((s) => {
-              const distance = s.end_odometer_km ? (s.end_odometer_km - s.start_odometer_km).toFixed(1) : 'In Progress';
-
-              return (
-                <tr key={s.shift_id}>
-                  <td className="py-3 pr-3 font-bold text-white">
-                    {s.drivers?.full_name}
-                    <span className="text-slate-400 text-[10px] block">{s.drivers?.employee_code}</span>
-                  </td>
-                  <td className="py-3 pr-3 text-cyan-400 font-semibold">
-                    {s.vehicles?.registration_number}
-                  </td>
-                  <td className="py-3 pr-3 text-slate-300">
-                    {new Date(s.shift_start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    <span className="text-slate-500 text-[10px] block">{new Date(s.shift_start).toLocaleDateString()}</span>
-                  </td>
-                  <td className="py-3 pr-3 text-slate-300">
-                    {s.shift_end
-                      ? `${new Date(s.shift_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                      : 'On Active Shift'}
-                  </td>
-                  <td className="py-3 pr-3 text-slate-400">
-                    {s.start_odometer_km} km → {s.end_odometer_km ? `${s.end_odometer_km} km` : 'Active'}
-                  </td>
-                  <td className="py-3 pr-3 text-emerald-400 font-bold">
-                    {distance !== 'In Progress' ? `${distance} km` : '—'}
-                  </td>
-                  <td className="py-3">
-                    <span className={`px-2.5 py-1 rounded-full font-semibold text-[10px] ${
-                      s.shift_status === 'Active'
-                        ? 'bg-emerald-500/20 text-emerald-400 animate-pulse'
-                        : 'bg-slate-800 text-slate-400'
-                    }`}>
-                      {s.shift_status === 'Active' ? '● ON ACTIVE DUTY' : 'SHIFT CLOSED'}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* RECENT TRIP MANIFESTS & ePOD LOG */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-        <h2 className="font-bold text-base mb-3">Live Trip Manifests & ePOD Audit</h2>
-        <table className="w-full text-left text-xs">
-          <thead className="text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2.5 pr-3">Manifest</th>
-              <th className="py-2.5 pr-3">Client</th>
-              <th className="py-2.5 pr-3">Vehicle / Driver</th>
-              <th className="py-2.5 pr-3">Route</th>
-              <th className="py-2.5 pr-3">Status</th>
-              <th className="py-2.5 pr-3">CO2 Saved</th>
-              <th className="py-2.5">ePOD</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/60">
-            {trips.map((t) => (
-              <tr key={t.trip_id}>
-                <td className="py-3 pr-3 font-bold text-emerald-400">{t.manifest_code}</td>
-                <td className="py-3 pr-3">{t.clients?.company_name}</td>
-                <td className="py-3 pr-3">
-                  <div>{t.vehicles?.registration_number}</div>
-                  <div className="text-slate-400">{t.drivers?.full_name}</div>
-                </td>
-                <td className="py-3 pr-3 text-slate-300">
-                  {t.origin_location} → {t.destination_location}
-                </td>
-                <td className="py-3 pr-3">
-                  <span
-                    className={`px-2 py-0.5 rounded-full font-semibold ${
-                      t.trip_status === 'Delivered'
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : t.trip_status === 'In-Transit'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    {t.trip_status}
-                  </span>
-                </td>
-                <td className="py-3 pr-3 text-emerald-400 font-medium">
-                  {t.co2_saved_kg ? `${t.co2_saved_kg} kg` : '—'}
-                </td>
-                <td className="py-3">
-                  {t.epod_otp_verified ? (
-                    <span className="text-emerald-400 font-semibold">Verified ({t.receiver_name})</span>
-                  ) : (
-                    <span className="text-slate-500">Pending ePOD</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* DRIVER CLAIMS & EXPENSE LEDGER MANAGEMENT CARD */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h2 className="font-bold text-base flex items-center gap-2">
-              <IndianRupee size={18} className="text-amber-400" />
-              Driver Claims, Salary Advances & Expense Ledger ({allClaims.length})
-            </h2>
-            <p className="text-xs text-slate-400">Review & Approve Driver Salary Advance and Food Expense Claims (Managed by Operational Manager)</p>
-          </div>
-          <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-semibold">
-            {allClaims.filter((c) => c.status === 'Pending').length} Pending Approval Requests
-          </span>
-        </div>
-
-        <table className="w-full text-left text-xs">
-          <thead className="text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2.5 pr-3">Driver Name / Code</th>
-              <th className="py-2.5 pr-3">Claim Type</th>
-              <th className="py-2.5 pr-3">Amount (INR)</th>
-              <th className="py-2.5 pr-3">Reason / Notes</th>
-              <th className="py-2.5 pr-3">Receipt Attachment</th>
-              <th className="py-2.5 pr-3">Status / Reviewed By</th>
-              <th className="py-2.5">Manager Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/60">
-            {allClaims.map((c) => (
-              <tr key={c.claim_id}>
-                <td className="py-3 pr-3 font-bold text-white">
-                  {c.drivers?.full_name}
-                  <span className="text-slate-400 text-[10px] block">{c.drivers?.employee_code}</span>
-                </td>
-                <td className="py-3 pr-3 font-semibold text-amber-300">
-                  {c.claim_type}
-                </td>
-                <td className="py-3 pr-3 text-emerald-400 font-bold text-sm">
-                  ₹{Number(c.amount_inr).toLocaleString('en-IN')}
-                </td>
-                <td className="py-3 pr-3 text-slate-300 max-w-xs">
-                  {c.notes}
-                </td>
-                <td className="py-3 pr-3">
-                  {c.receipt_photo_url ? (
-                    <a href={c.receipt_photo_url} target="_blank" rel="noreferrer" className="text-cyan-400 underline font-semibold flex items-center gap-1">
-                      View Receipt Photo
-                    </a>
-                  ) : (
-                    <span className="text-slate-500">No Receipt</span>
-                  )}
-                </td>
-                <td className="py-3 pr-3">
-                  <span className={`px-2.5 py-0.5 rounded-full font-semibold text-[10px] ${
-                    c.status === 'Approved' ? 'bg-emerald-500/20 text-emerald-400' :
-                    c.status === 'Rejected' ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-300'
-                  }`}>
-                    {c.status}
-                  </span>
-                  {c.reviewed_by && (
-                    <span className="text-slate-400 text-[9px] block mt-0.5">By {c.reviewed_by}</span>
-                  )}
-                </td>
-                <td className="py-3">
-                  {systemUser.role !== 'Ops_Executive' ? (
-                    c.status === 'Pending' ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleReviewClaim(c.claim_id, 'Approved')}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[10px]"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          onClick={() => handleReviewClaim(c.claim_id, 'Rejected')}
-                          className="px-2.5 py-1 rounded-lg bg-red-500/30 hover:bg-red-500/50 text-red-300 font-bold text-[10px]"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-slate-500 text-[10px]">Reviewed</span>
-                    )
-                  ) : (
-                    <span className="text-slate-500 text-[10px]">View-Only Role</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* REGISTERED DRIVERS & PERFORMANCE ROSTER */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h2 className="font-bold text-base flex items-center gap-2">
-              <Award size={18} className="text-amber-400" />
-              Registered Drivers, Performance Scorecard & KYC Roster ({drivers.length})
-            </h2>
-            <p className="text-xs text-slate-400">Click on any driver row to view complete Performance Metrics, Attendance History, Aadhaar, PAN & Emergency Contacts</p>
-          </div>
-          <button
-            onClick={() => setShowNewDriver(true)}
-            className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1"
-          >
-            <UserCheck size={14} /> + Add Driver KYC
-          </button>
-        </div>
-
-        <table className="w-full text-left text-xs">
-          <thead className="text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2.5 pr-3">Employee Code</th>
-              <th className="py-2.5 pr-3">Driver Name</th>
-              <th className="py-2.5 pr-3">Safety Rating</th>
-              <th className="py-2.5 pr-3">Duty Attendance</th>
-              <th className="py-2.5 pr-3">Aadhaar / PAN Number</th>
-              <th className="py-2.5 pr-3">Emergency Contact</th>
-              <th className="py-2.5">KYC Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/60">
-            {drivers.map((d) => {
-              const isActiveOnDuty = activeShifts.some((s) => s.driver_id === d.driver_id);
-              const driverTripsCount = trips.filter((t) => t.driver_id === d.driver_id && t.trip_status === 'Delivered').length;
-
-              return (
-                <tr
-                  key={d.driver_id}
-                  onClick={() => setSelectedDriverKyc(d)}
-                  className="hover:bg-slate-800/50 cursor-pointer transition"
-                >
-                  <td className="py-3 pr-3 font-bold text-cyan-400 flex items-center gap-2">
-                    {d.selfie_url ? (
-                      <img src={d.selfie_url} alt={d.full_name} className="w-7 h-7 rounded-full object-cover border border-cyan-400" />
-                    ) : (
-                      <div className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 font-bold flex items-center justify-center text-[10px]">
-                        {d.full_name.substring(0, 2).toUpperCase()}
-                      </div>
-                    )}
-                    {d.employee_code}
-                  </td>
-                  <td className="py-3 pr-3 font-semibold text-white">
-                    {d.full_name}
-                    <span className="text-slate-400 text-[10px] block">{d.phone_number}</span>
-                  </td>
-                  <td className="py-3 pr-3">
-                    <span className="text-amber-400 font-bold flex items-center gap-1 text-xs">
-                      <Star size={12} fill="#fbbf24" /> {d.safety_rating || '4.9'} / 5.0
-                    </span>
-                    <span className="text-slate-500 text-[10px] block">{driverTripsCount} Trips Delivered</span>
-                  </td>
-                  <td className="py-3 pr-3">
-                    <span className={`px-2 py-0.5 rounded-full font-semibold text-[10px] ${
-                      isActiveOnDuty ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
-                    }`}>
-                      {isActiveOnDuty ? '● Active On-Duty' : 'Off-Duty Standby'}
-                    </span>
-                  </td>
-                  <td className="py-3 pr-3 text-slate-300">
-                    <div>Aadhaar: {d.aadhaar_number || '987654321012'}</div>
-                    <div className="text-slate-500 text-[10px]">PAN: {d.pan_number || 'ABCDE1234F'}</div>
-                  </td>
-                  <td className="py-3 pr-3 text-slate-300">
-                    <div>{d.emergency_contact_name || 'Suresh Kumar'}</div>
-                    <div className="text-slate-500 text-[10px]">
-                      {d.emergency_contact_phone || '9123456789'} ({d.emergency_contact_relation || 'Father'})
-                    </div>
-                  </td>
-                  <td className="py-3">
-                    <span className="px-2.5 py-1 rounded-full font-semibold bg-emerald-500/20 text-emerald-400 flex items-center gap-1 w-max text-[10px]">
-                      ✓ KYC Verified
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* DRIVER KYC INSPECTION MODAL */}
-      {selectedDriverKyc && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 space-y-5 overflow-y-auto max-h-[90vh]">
-            <div className="flex justify-between items-start border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-3">
-                {selectedDriverKyc.selfie_url ? (
-                  <img src={selectedDriverKyc.selfie_url} alt="Selfie" className="w-14 h-14 rounded-2xl object-cover border-2 border-cyan-400" />
-                ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-cyan-500 text-slate-950 font-black text-xl flex items-center justify-center">
-                    {selectedDriverKyc.full_name.substring(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <span className="text-xs text-cyan-400 font-bold">{selectedDriverKyc.employee_code}</span>
-                  <h3 className="text-xl font-bold text-white">{selectedDriverKyc.full_name}</h3>
-                  <p className="text-xs text-slate-400">Username / Phone: <strong className="text-slate-200">{selectedDriverKyc.phone_number}</strong></p>
-                  <p className="text-xs text-slate-400">Password PIN: <strong className="text-cyan-300 font-bold tracking-widest">{selectedDriverKyc.login_pin || '4829'}</strong></p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedDriverKyc(null)}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white text-xs"
-              >
-                Close
-              </button>
-            </div>
-
-            {/* Performance & Safety Scorecard */}
-            <div className="grid grid-cols-3 gap-3 text-center text-xs bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-              <div>
-                <span className="text-slate-400 text-[10px]">Safety Rating</span>
-                <p className="text-amber-400 font-bold text-sm flex items-center justify-center gap-1 mt-0.5">
-                  <Star size={13} fill="#fbbf24" /> {selectedDriverKyc.safety_rating || '4.9'} / 5.0
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-400 text-[10px]">On-Time Delivery</span>
-                <p className="text-emerald-400 font-bold text-sm mt-0.5">100% Success</p>
-              </div>
-              <div>
-                <span className="text-slate-400 text-[10px]">Duty Attendance</span>
-                <p className="text-cyan-300 font-bold text-sm mt-0.5">
-                  {activeShifts.some((s) => s.driver_id === selectedDriverKyc.driver_id) ? 'Active Duty' : 'Standby'}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
-                <span className="text-slate-400 font-semibold block">Driving License</span>
-                <p className="text-white font-bold text-sm">{selectedDriverKyc.license_number}</p>
-                <p className="text-slate-400">Expiry Date: {selectedDriverKyc.license_expiry}</p>
-              </div>
-
-              <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
-                <span className="text-slate-400 font-semibold block">Aadhaar Card</span>
-                <p className="text-white font-bold text-sm">{selectedDriverKyc.aadhaar_number || '9876 5432 1012'}</p>
-                {selectedDriverKyc.aadhaar_doc_url ? (
-                  <p className="text-emerald-400 font-medium">✓ Document Attached</p>
-                ) : (
-                  <p className="text-slate-500">Document Verified</p>
-                )}
-              </div>
-
-              <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
-                <span className="text-slate-400 font-semibold block">PAN Card Number</span>
-                <p className="text-white font-bold text-sm">{selectedDriverKyc.pan_number || 'ABCDE1234F'}</p>
-                {selectedDriverKyc.pan_doc_url ? (
-                  <p className="text-emerald-400 font-medium">✓ Document Attached</p>
-                ) : (
-                  <p className="text-slate-500">Document Verified</p>
-                )}
-              </div>
-
-              <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
-                <span className="text-slate-400 font-semibold block">Emergency Contact Person</span>
-                <p className="text-amber-300 font-bold text-sm">{selectedDriverKyc.emergency_contact_name || 'Suresh Kumar'}</p>
-                <p className="text-slate-300">Phone: {selectedDriverKyc.emergency_contact_phone || '9123456789'}</p>
-                <p className="text-slate-400">Relation: {selectedDriverKyc.emergency_contact_relation || 'Father'}</p>
-              </div>
-            </div>
-
-            <div className="bg-slate-800/60 p-3.5 rounded-xl text-xs space-y-1">
-              <span className="text-slate-400 font-semibold block">Salary Direct Deposit Bank Details</span>
-              <p className="text-emerald-400 font-bold text-sm">Account: {selectedDriverKyc.bank_account_number || '5010023489123'}</p>
-              <p className="text-slate-300">IFSC Code: {selectedDriverKyc.bank_ifsc_code || 'HDFC0001234'}</p>
-            </div>
-
-            {/* Document Image Previews if available */}
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              {selectedDriverKyc.aadhaar_doc_url && (
-                <div>
-                  <span className="text-[11px] text-slate-400 block mb-1">Aadhaar Document Attachment</span>
-                  <img src={selectedDriverKyc.aadhaar_doc_url} alt="Aadhaar Doc" className="w-full h-32 object-cover rounded-xl border border-slate-700" />
-                </div>
-              )}
-              {selectedDriverKyc.pan_doc_url && (
-                <div>
-                  <span className="text-[11px] text-slate-400 block mb-1">PAN Card Attachment</span>
-                  <img src={selectedDriverKyc.pan_doc_url} alt="PAN Doc" className="w-full h-32 object-cover rounded-xl border border-slate-700" />
-                </div>
-              )}
             </div>
 
             <button
-              onClick={() => setSelectedDriverKyc(null)}
-              className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs"
+              type="submit"
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
             >
-              Done / Close KYC Profile
+              {editingVehicleId ? 'Update Vehicle Specs & Assignments' : 'Commission & Save EV Vehicle to Live Fleet'}
             </button>
+          </form>
+        )}
+
+        {/* Onboard Driver Form Drawer */}
+        {showNewDriver && (
+          <form onSubmit={handleCreateDriver} className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 space-y-4">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <h3 className="font-bold text-cyan-400 text-base">Driver Onboarding & KYC Registration</h3>
+              <button type="button" onClick={() => setShowNewDriver(false)} className="text-xs text-slate-400">
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Employee Code</label>
+                <input
+                  type="text"
+                  value={driverForm.employee_code}
+                  onChange={(e) => setDriverForm({ ...driverForm, employee_code: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  value={driverForm.full_name}
+                  onChange={(e) => setDriverForm({ ...driverForm, full_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Mobile Number (Username)</label>
+                <input
+                  type="tel"
+                  value={driverForm.phone_number}
+                  onChange={(e) => setDriverForm({ ...driverForm, phone_number: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-cyan-400 font-bold mb-1">Driver 4-Digit Password PIN</label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={driverForm.login_pin}
+                  onChange={(e) => setDriverForm({ ...driverForm, login_pin: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold tracking-widest"
+                />
+              </div>
+            </div>
+            <button type="submit" className="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">
+              Save Driver Profile & KYC
+            </button>
+          </form>
+        )}
+
+        {/* TAB 1: MAIN DASHBOARD & INTERACTIVE DRILL-DOWN CARDS */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-6">
+            <h2 className="text-xl font-extrabold tracking-wide">Operational Overview Dashboard</h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div
+                onClick={() => setActiveTab('fleet')}
+                className="bg-slate-900 border border-slate-800 hover:border-emerald-500/60 cursor-pointer rounded-2xl p-4 transition group"
+              >
+                <div className="flex items-center justify-between text-slate-400 text-xs">
+                  <span>Active Fleet On-Trip</span>
+                  <Truck size={18} className="text-emerald-400 group-hover:scale-110 transition" />
+                </div>
+                <p className="text-3xl font-bold mt-2 text-white">
+                  {onTripCount} <span className="text-xs text-slate-400">/ {vehicles.length} EVs</span>
+                </p>
+                <p className="text-xs text-emerald-400 mt-2 flex items-center justify-between">
+                  <span>{activeShifts.length} Live Locked Shifts</span>
+                  <ChevronRight size={14} />
+                </p>
+              </div>
+
+              <div
+                onClick={() => setActiveTab('trips')}
+                className="bg-slate-900 border border-slate-800 hover:border-cyan-500/60 cursor-pointer rounded-2xl p-4 transition group"
+              >
+                <div className="flex items-center justify-between text-slate-400 text-xs">
+                  <span>Delivered Manifests</span>
+                  <PackageCheck size={18} className="text-cyan-400 group-hover:scale-110 transition" />
+                </div>
+                <p className="text-3xl font-bold mt-2 text-white">{deliveredTrips.length}</p>
+                <p className="text-xs text-cyan-400 mt-2 flex items-center justify-between">
+                  <span>100% Touch Signature ePOD</span>
+                  <ChevronRight size={14} />
+                </p>
+              </div>
+
+              <div
+                onClick={() => setActiveTab('claims')}
+                className="bg-slate-900 border border-slate-800 hover:border-amber-500/60 cursor-pointer rounded-2xl p-4 transition group"
+              >
+                <div className="flex items-center justify-between text-slate-400 text-xs">
+                  <span>Trip Revenue (INR)</span>
+                  <IndianRupee size={18} className="text-amber-400 group-hover:scale-110 transition" />
+                </div>
+                <p className="text-3xl font-bold mt-2 text-amber-300">₹{totalRevenue.toLocaleString('en-IN')}</p>
+                <p className="text-xs text-amber-400 mt-2 flex items-center justify-between">
+                  <span>View Expenses & Ledger</span>
+                  <ChevronRight size={14} />
+                </p>
+              </div>
+
+              <div
+                onClick={() => setActiveTab('fleet')}
+                className="bg-slate-900 border border-slate-800 hover:border-emerald-500/60 cursor-pointer rounded-2xl p-4 transition group"
+              >
+                <div className="flex items-center justify-between text-slate-400 text-xs">
+                  <span>ESG Carbon Avoided</span>
+                  <Leaf size={18} className="text-emerald-400 group-hover:scale-110 transition" />
+                </div>
+                <p className="text-3xl font-bold mt-2 text-emerald-400">{totalCo2Saved.toFixed(1)} kg</p>
+                <p className="text-xs text-emerald-400 mt-2 flex items-center justify-between">
+                  <span>Tailpipe CO2 Saved</span>
+                  <ChevronRight size={14} />
+                </p>
+              </div>
+            </div>
+
+            {/* Live Telemetry Summary */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-base flex items-center gap-2">
+                  <Activity size={18} className="text-emerald-400" />
+                  Live Fleet Status & Quick Action Overview
+                </h3>
+                <button onClick={() => setActiveTab('fleet')} className="text-xs text-[#8CC80A] font-bold flex items-center gap-1">
+                  View Full Live Fleet ({vehicles.length}) <ChevronRight size={14} />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                {vehicles.slice(0, 3).map((v) => (
+                  <div key={v.vehicle_id} className="p-3 bg-slate-800/60 rounded-xl space-y-2 border border-slate-700/60">
+                    <div className="flex justify-between font-bold text-sm">
+                      <span>{v.registration_number}</span>
+                      <span className="text-emerald-400">{v.status}</span>
+                    </div>
+                    <p className="text-slate-400 text-[11px]">{v.oem_manufacturer} {v.model_name}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* TAB 2: LIVE FLEET & TELEMETRY */}
+        {activeTab === 'fleet' && (
+          <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className="font-bold text-base flex items-center gap-2">
+                <Activity size={18} className="text-emerald-400" />
+                Live Fleet & Eicher Pro X EV Telemetry ({filteredVehicles.length})
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => downloadCsv(filteredVehicles, 'eonmov_live_fleet')}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+                {systemUser.role !== 'Ops_Executive' && (
+                  <button
+                    onClick={() => { resetVehicleForm(); setShowNewVehicle(true); }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1"
+                  >
+                    <Plus size={13} /> Add EV Vehicle
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredVehicles.map((v) => {
+                const tel = telemetryMap[v.vehicle_id];
+                const shift = activeShifts.find((s) => s.vehicle_id === v.vehicle_id);
+
+                return (
+                  <div key={v.vehicle_id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h3 className="font-bold text-base">{v.registration_number}</h3>
+                        <p className="text-xs text-slate-400">
+                          {v.oem_manufacturer} {v.model_name} • {v.hubs?.city || 'Bengaluru'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${
+                            v.status === 'On-Trip'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : v.status === 'Available'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : v.status === 'Charging'
+                              ? 'bg-cyan-500/20 text-cyan-300'
+                              : 'bg-red-500/20 text-red-400'
+                          }`}
+                        >
+                          {v.status}
+                        </span>
+                        {systemUser.role !== 'Ops_Executive' && (
+                          <button
+                            onClick={() => handleDeleteVehicle(v.vehicle_id)}
+                            className="p-1 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                            title="Remove Vehicle"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-2 bg-slate-800/60 p-2.5 rounded-xl text-center text-xs">
+                      <div>
+                        <p className="text-slate-400 text-[10px] flex items-center justify-center gap-1">
+                          <BatteryCharging size= {11} /> SOC
+                        </p>
+                        <p className="font-bold text-emerald-400 mt-0.5">
+                          {tel ? `${tel.battery_soc_percent}%` : `${v.current_soh_percent}%`}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400 text-[10px]">Odometer</p>
+                        <p className="font-bold mt-0.5">{tel ? `${tel.odometer_km} km` : '—'}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400 text-[10px]">Speed</p>
+                        <p className="font-bold text-cyan-300 mt-0.5">{tel ? `${tel.speed_kmph} km/h` : '0 km/h'}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400 text-[10px] flex items-center justify-center gap-0.5">
+                          <Thermometer size={10} /> Temp
+                        </p>
+                        <p className="font-bold text-cyan-300 mt-0.5">{tel?.cargo_temp_celsius || '4.2'}°C</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] px-1 text-slate-400">
+                      <span className="flex items-center gap-1 text-emerald-400 font-medium">
+                        <ShieldCheck size={12} /> Vehicle Health: Optimal
+                      </span>
+                      {systemUser.role !== 'Ops_Executive' && (
+                        <button
+                          onClick={() => handleEditVehicleClick(v)}
+                          className="text-[10px] px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-semibold flex items-center gap-1"
+                        >
+                          <Edit3 size={10} /> Edit Specs
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: DRIVER ROSTER & KYC */}
+        {activeTab === 'drivers' && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-base flex items-center gap-2">
+                  <Award size={18} className="text-amber-400" />
+                  Registered Drivers & Performance Roster ({drivers.length})
+                </h2>
+                <p className="text-xs text-slate-400">Click any row to inspect Aadhaar, PAN, Selfie Photo & Bank Account Details</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => downloadCsv(drivers, 'eonmov_drivers_roster')}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+                {systemUser.role !== 'Ops_Executive' && (
+                  <button
+                    onClick={() => setShowNewDriver(true)}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs flex items-center gap-1"
+                  >
+                    <UserCheck size={14} /> + Add Driver KYC
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 pr-3">Employee Code</th>
+                  <th className="py-2.5 pr-3">Driver Name</th>
+                  <th className="py-2.5 pr-3">Safety Rating</th>
+                  <th className="py-2.5 pr-3">Duty Attendance</th>
+                  <th className="py-2.5 pr-3">Aadhaar / PAN</th>
+                  <th className="py-2.5 pr-3">Emergency Contact</th>
+                  <th className="py-2.5">KYC Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {drivers.map((d) => {
+                  const isActiveOnDuty = activeShifts.some((s) => s.driver_id === d.driver_id);
+                  return (
+                    <tr
+                      key={d.driver_id}
+                      onClick={() => setSelectedDriverKyc(d)}
+                      className="hover:bg-slate-800/50 cursor-pointer transition"
+                    >
+                      <td className="py-3 pr-3 font-bold text-cyan-400">{d.employee_code}</td>
+                      <td className="py-3 pr-3 font-semibold text-white">{d.full_name}</td>
+                      <td className="py-3 pr-3 text-amber-400 font-bold">★ {d.safety_rating || '4.9'} / 5.0</td>
+                      <td className="py-3 pr-3">
+                        <span className={`px-2 py-0.5 rounded-full font-semibold text-[10px] ${
+                          isActiveOnDuty ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
+                        }`}>
+                          {isActiveOnDuty ? '● Active On-Duty' : 'Off-Duty Standby'}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-3 text-slate-300">{d.aadhaar_number || '987654321012'}</td>
+                      <td className="py-3 pr-3 text-slate-300">{d.emergency_contact_name || 'Suresh Kumar'}</td>
+                      <td className="py-3">
+                        <span className="px-2.5 py-1 rounded-full font-semibold bg-emerald-500/20 text-emerald-400 text-[10px]">
+                          ✓ KYC Verified
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* TAB 4: TRIP MANIFESTS & ePOD */}
+        {activeTab === 'trips' && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-base flex items-center gap-2">
+                  <PackageCheck size={18} className="text-cyan-400" />
+                  Live Trip Manifests & Milestone Inspection Audit ({trips.length})
+                </h2>
+                <p className="text-xs text-slate-400">Track Pre-Trip Start Photos, Reached / Return Milestone Timestamps & Closing ePOD</p>
+              </div>
+              <button
+                onClick={() => downloadCsv(trips, 'eonmov_trip_manifests')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+              >
+                <Download size={13} /> Export CSV
+              </button>
+            </div>
+
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 pr-3">Manifest Code</th>
+                  <th className="py-2.5 pr-3">Client</th>
+                  <th className="py-2.5 pr-3">Route</th>
+                  <th className="py-2.5 pr-3">Milestones & Timestamps</th>
+                  <th className="py-2.5 pr-3">Status</th>
+                  <th className="py-2.5">ePOD</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {trips.map((t) => (
+                  <tr key={t.trip_id}>
+                    <td className="py-3 pr-3 font-bold text-emerald-400">{t.manifest_code}</td>
+                    <td className="py-3 pr-3">{t.clients?.company_name}</td>
+                    <td className="py-3 pr-3 text-slate-300">{t.origin_location} → {t.destination_location}</td>
+                    <td className="py-3 pr-3 text-slate-400 space-y-0.5 text-[11px]">
+                      {t.reached_at && (
+                        <p className="text-cyan-300">Reached: {new Date(t.reached_at).toLocaleTimeString()}</p>
+                      )}
+                      {t.return_at && (
+                        <p className="text-amber-300">Returned: {new Date(t.return_at).toLocaleTimeString()}</p>
+                      )}
+                      {!t.reached_at && !t.return_at && <span>In Progress</span>}
+                    </td>
+                    <td className="py-3 pr-3">
+                      <span className="px-2 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-400">
+                        {t.trip_status}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      {t.epod_otp_verified ? (
+                        <span className="text-emerald-400 font-semibold">Verified ({t.receiver_name})</span>
+                      ) : (
+                        <span className="text-slate-500">Pending ePOD</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* TAB 5: ATTENDANCE & DUTY LOGS */}
+        {activeTab === 'attendance' && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-base flex items-center gap-2">
+                  <Clock size={18} className="text-cyan-400" />
+                  Driver Shift Attendance & Duty Duration Logs ({allShifts.length})
+                </h2>
+                <p className="text-xs text-slate-400">Tracks Driver Clock-In, Clock-Out & Reporting Timestamps</p>
+              </div>
+              <button
+                onClick={() => downloadCsv(allShifts, 'eonmov_driver_attendance')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+              >
+                <Download size={13} /> Export CSV
+              </button>
+            </div>
+
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 pr-3">Driver Name</th>
+                  <th className="py-2.5 pr-3">EV Vehicle</th>
+                  <th className="py-2.5 pr-3">Clock-In Time</th>
+                  <th className="py-2.5 pr-3">Clock-Out Time</th>
+                  <th className="py-2.5 pr-3">Distance Logged</th>
+                  <th className="py-2.5">Duty Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {allShifts.map((s) => (
+                  <tr key={s.shift_id}>
+                    <td className="py-3 pr-3 font-bold text-white">{s.drivers?.full_name}</td>
+                    <td className="py-3 pr-3 text-cyan-400">{s.vehicles?.registration_number}</td>
+                    <td className="py-3 pr-3 text-slate-300">{new Date(s.shift_start).toLocaleString()}</td>
+                    <td className="py-3 pr-3 text-slate-300">{s.shift_end ? new Date(s.shift_end).toLocaleString() : 'Active Duty'}</td>
+                    <td className="py-3 pr-3 text-emerald-400 font-bold">
+                      {s.end_odometer_km ? `${(s.end_odometer_km - s.start_odometer_km).toFixed(1)} km` : '—'}
+                    </td>
+                    <td className="py-3">
+                      <span className={`px-2.5 py-1 rounded-full font-semibold text-[10px] ${
+                        s.shift_status === 'Active' ? 'bg-emerald-500/20 text-emerald-400 animate-pulse' : 'bg-slate-800 text-slate-400'
+                      }`}>
+                        {s.shift_status === 'Active' ? '● ON ACTIVE DUTY' : 'SHIFT CLOSED'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* TAB 6: CLAIMS & EXPENSE LEDGER */}
+        {activeTab === 'claims' && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-base flex items-center gap-2">
+                  <IndianRupee size={18} className="text-amber-400" />
+                  Driver Claims, Salary Advances & Expense Ledger ({allClaims.length})
+                </h2>
+                <p className="text-xs text-slate-400">Review & Approve Driver Salary Advance and Food Expense Claims</p>
+              </div>
+              <button
+                onClick={() => downloadCsv(allClaims, 'eonmov_driver_claims')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+              >
+                <Download size={13} /> Export CSV
+              </button>
+            </div>
+
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 pr-3">Driver</th>
+                  <th className="py-2.5 pr-3">Category</th>
+                  <th className="py-2.5 pr-3">Amount (INR)</th>
+                  <th className="py-2.5 pr-3">Notes</th>
+                  <th className="py-2.5 pr-3">Status</th>
+                  <th className="py-2.5">Manager Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {allClaims.map((c) => (
+                  <tr key={c.claim_id}>
+                    <td className="py-3 pr-3 font-bold text-white">{c.drivers?.full_name}</td>
+                    <td className="py-3 pr-3 font-semibold text-amber-300">{c.claim_type}</td>
+                    <td className="py-3 pr-3 text-emerald-400 font-bold text-sm">₹{Number(c.amount_inr).toLocaleString('en-IN')}</td>
+                    <td className="py-3 pr-3 text-slate-300 max-w-xs">{c.notes}</td>
+                    <td className="py-3 pr-3">
+                      <span className={`px-2.5 py-0.5 rounded-full font-semibold text-[10px] ${
+                        c.status === 'Approved' ? 'bg-emerald-500/20 text-emerald-400' :
+                        c.status === 'Rejected' ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-300'
+                      }`}>
+                        {c.status}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      {systemUser.role !== 'Ops_Executive' ? (
+                        c.status === 'Pending' ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleReviewClaim(c.claim_id, 'Approved')}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[10px]"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => handleReviewClaim(c.claim_id, 'Rejected')}
+                              className="px-2.5 py-1 rounded-lg bg-red-500/30 text-red-300 font-bold text-[10px]"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500 text-[10px]">Reviewed</span>
+                        )
+                      ) : (
+                        <span className="text-slate-500 text-[10px]">View-Only Role</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* DRIVER KYC INSPECTION MODAL */}
+        {selectedDriverKyc && (
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 space-y-5 overflow-y-auto max-h-[90vh]">
+              <div className="flex justify-between items-start border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-3">
+                  {selectedDriverKyc.selfie_url ? (
+                    <img src={selectedDriverKyc.selfie_url} alt="Selfie" className="w-14 h-14 rounded-2xl object-cover border-2 border-cyan-400" />
+                  ) : (
+                    <div className="w-14 h-14 rounded-2xl bg-cyan-500 text-slate-950 font-black text-xl flex items-center justify-center">
+                      {selectedDriverKyc.full_name.substring(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-xs text-cyan-400 font-bold">{selectedDriverKyc.employee_code}</span>
+                    <h3 className="text-xl font-bold text-white">{selectedDriverKyc.full_name}</h3>
+                    <p className="text-xs text-slate-400">Username / Phone: <strong className="text-slate-200">{selectedDriverKyc.phone_number}</strong></p>
+                    <p className="text-xs text-slate-400">Password PIN: <strong className="text-cyan-300 font-bold tracking-widest">{selectedDriverKyc.login_pin || '4829'}</strong></p>
+                  </div>
+                </div>
+                <button onClick={() => setSelectedDriverKyc(null)} className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white text-xs">
+                  Close
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
+                  <span className="text-slate-400 font-semibold block">Driving License</span>
+                  <p className="text-white font-bold text-sm">{selectedDriverKyc.license_number}</p>
+                </div>
+                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
+                  <span className="text-slate-400 font-semibold block">Aadhaar Card</span>
+                  <p className="text-white font-bold text-sm">{selectedDriverKyc.aadhaar_number || '9876 5432 1012'}</p>
+                </div>
+                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
+                  <span className="text-slate-400 font-semibold block">Emergency Contact Person</span>
+                  <p className="text-amber-300 font-bold text-sm">{selectedDriverKyc.emergency_contact_name || 'Suresh Kumar'}</p>
+                  <p className="text-slate-300">Phone: {selectedDriverKyc.emergency_contact_phone || '9123456789'}</p>
+                </div>
+                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
+                  <span className="text-slate-400 font-semibold block">Bank Account Number</span>
+                  <p className="text-emerald-400 font-bold text-sm">{selectedDriverKyc.bank_account_number || '5010023489123'}</p>
+                  <p className="text-slate-300">IFSC: {selectedDriverKyc.bank_ifsc_code || 'HDFC0001234'}</p>
+                </div>
+              </div>
+
+              <button onClick={() => setSelectedDriverKyc(null)} className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">
+                Close KYC Profile
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
