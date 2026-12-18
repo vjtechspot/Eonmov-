@@ -92,6 +92,19 @@ ALTER TABLE drivers ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(30);
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_ifsc_code VARCHAR(20);
 ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'Verified';
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS marital_status VARCHAR(20) DEFAULT 'Single';
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS license_front_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS license_back_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS aadhaar_front_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS aadhaar_back_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS pan_front_url TEXT;
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_name VARCHAR(100);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_branch VARCHAR(100);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS operating_city VARCHAR(50) DEFAULT 'Bengaluru';
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS emergency_contact_relation VARCHAR(50);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(30);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS bank_ifsc_code VARCHAR(20);
+ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'Verified';
 
 -- SYSTEM USERS TABLE (Admin, Operational Manager & Operational Executive Roles)
 CREATE TABLE IF NOT EXISTS system_users (

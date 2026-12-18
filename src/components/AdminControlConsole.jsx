@@ -31,6 +31,8 @@ import {
   KeyRound,
   UserX,
   Power,
+  Camera,
+  FileText,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient.js';
 
@@ -91,28 +93,47 @@ export default function AdminControlConsole() {
     eicher_vin_chassis: 'MC2EICH9009EV2026',
   });
 
-  // Flexible Driver Onboarding & KYC Form
+  // Complete Driver Onboarding & KYC Form
   const [driverForm, setDriverForm] = useState({
-    employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
+    employee_code: `EON-BLR-00${Math.floor(1 + Math.random() * 9)}`,
+    operating_city: 'Bengaluru',
     full_name: '',
     phone_number: '',
     login_pin: '4829',
+    marital_status: 'Single',
+    selfie_url: '',
     license_number: '',
     license_expiry: '2030-12-31',
-    home_hub_id: '',
-    training_certified: true,
-    base_monthly_salary_inr: '24000',
+    license_front_url: '',
+    license_back_url: '',
     aadhaar_number: '',
-    aadhaar_doc_url: '',
+    aadhaar_front_url: '',
+    aadhaar_back_url: '',
     pan_number: '',
-    pan_doc_url: '',
-    selfie_url: '',
+    pan_front_url: '',
     emergency_contact_name: '',
     emergency_contact_phone: '',
     emergency_contact_relation: 'Father',
+    bank_name: 'HDFC Bank',
+    bank_branch: 'Koramangala 4th Block Branch',
     bank_account_number: '',
-    bank_ifsc_code: '',
+    bank_ifsc_code: 'HDFC0001234',
+    home_hub_id: '',
+    base_monthly_salary_inr: '24000',
   });
+
+  const handleCityChange = (city) => {
+    let prefix = 'EON-BLR-';
+    if (city === 'Chennai') prefix = 'EON-CHN-';
+    if (city === 'Hyderabad') prefix = 'EON-HYD-';
+    const num = Math.floor(100 + Math.random() * 899);
+
+    setDriverForm((prev) => ({
+      ...prev,
+      operating_city: city,
+      employee_code: `${prefix}${num}`,
+    }));
+  };
 
   const handleFileUpload = (e, fieldName) => {
     const file = e.target.files[0];
@@ -302,7 +323,7 @@ export default function AdminControlConsole() {
   // CASCADING VEHICLE DELETION
   const handleDeleteVehicle = async (vehicleId) => {
     if (systemUser?.role === 'Ops_Executive') return;
-    if (window.confirm('Are you sure you want to permanently delete this EV vehicle from the system?')) {
+    if (window.confirm('Are you sure you want to permanently delete this EV vehicle from live fleet?')) {
       try {
         await supabase.from('vehicle_telemetry').delete().eq('vehicle_id', vehicleId);
         await supabase.from('driver_shifts').delete().eq('vehicle_id', vehicleId);
@@ -472,37 +493,57 @@ export default function AdminControlConsole() {
     }));
   };
 
-  // SAVE DRIVER (ADD & EDIT)
+  // SAVE DRIVER (ADD & EDIT WITH 10-DIGIT MOBILE VALIDATION)
   const handleSaveDriver = async (e) => {
     e.preventDefault();
 
+    const cleanPhone = driverForm.phone_number.trim();
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      alert('Please enter a valid 10-digit Indian Mobile Number starting with 6-9 (e.g. 9876543210).');
+      return;
+    }
+
     const payload = {
-      employee_code: driverForm.employee_code.trim() || `DRV-BLR-00${Math.floor(10 + Math.random() * 89)}`,
+      employee_code: driverForm.employee_code.trim() || `EON-${driverForm.operating_city === 'Chennai' ? 'CHN' : driverForm.operating_city === 'Hyderabad' ? 'HYD' : 'BLR'}-${Math.floor(100 + Math.random() * 899)}`,
       full_name: driverForm.full_name.trim(),
-      phone_number: driverForm.phone_number.trim(),
+      phone_number: cleanPhone,
       login_pin: driverForm.login_pin.trim() || '4829',
+      operating_city: driverForm.operating_city || 'Bengaluru',
+      marital_status: driverForm.marital_status || 'Single',
+      selfie_url: driverForm.selfie_url || '',
       license_number: driverForm.license_number.trim() || `KA012026${Math.floor(10000 + Math.random() * 89999)}`,
       license_expiry: driverForm.license_expiry || '2032-12-31',
-      home_hub_id: driverForm.home_hub_id || hubs[0]?.hub_id || null,
-      base_monthly_salary_inr: parseFloat(driverForm.base_monthly_salary_inr || '24000'),
-      aadhaar_number: driverForm.aadhaar_number || '',
-      aadhaar_doc_url: driverForm.aadhaar_doc_url || '',
-      pan_number: driverForm.pan_number || '',
-      pan_doc_url: driverForm.pan_doc_url || '',
-      selfie_url: driverForm.selfie_url || '',
-      emergency_contact_name: driverForm.emergency_contact_name || '',
-      emergency_contact_phone: driverForm.emergency_contact_phone || '',
+      license_front_url: driverForm.license_front_url || '',
+      license_back_url: driverForm.license_back_url || '',
+      aadhaar_number: driverForm.aadhaar_number.trim() || '',
+      aadhaar_front_url: driverForm.aadhaar_front_url || '',
+      aadhaar_back_url: driverForm.aadhaar_back_url || '',
+      pan_number: driverForm.pan_number.trim().toUpperCase() || '',
+      pan_front_url: driverForm.pan_front_url || '',
+      emergency_contact_name: driverForm.emergency_contact_name.trim() || '',
+      emergency_contact_phone: driverForm.emergency_contact_phone.trim() || '',
       emergency_contact_relation: driverForm.emergency_contact_relation || 'Father',
-      bank_account_number: driverForm.bank_account_number || '',
-      bank_ifsc_code: driverForm.bank_ifsc_code || '',
+      bank_name: driverForm.bank_name.trim() || 'HDFC Bank',
+      bank_branch: driverForm.bank_branch.trim() || '',
+      bank_account_number: driverForm.bank_account_number.trim() || '',
+      bank_ifsc_code: driverForm.bank_ifsc_code.trim().toUpperCase() || '',
+      home_hub_id: driverForm.home_hub_id || hubs[0]?.hub_id || null,
       kyc_status: 'Verified',
       joined_date: new Date().toISOString().split('T')[0],
     };
 
     if (editingDriverId) {
-      await supabase.from('drivers').update(payload).eq('driver_id', editingDriverId);
+      const { error } = await supabase.from('drivers').update(payload).eq('driver_id', editingDriverId);
+      if (error) {
+        alert('Failed to update driver: ' + error.message);
+        return;
+      }
     } else {
-      await supabase.from('drivers').insert([payload]);
+      const { error } = await supabase.from('drivers').insert([payload]);
+      if (error) {
+        alert('Failed to add driver: ' + error.message + ' (Ensure mobile number is unique).');
+        return;
+      }
     }
 
     setShowNewDriver(false);
@@ -515,49 +556,59 @@ export default function AdminControlConsole() {
     setEditingDriverId(driverObj.driver_id);
     setDriverForm({
       employee_code: driverObj.employee_code || '',
+      operating_city: driverObj.operating_city || 'Bengaluru',
       full_name: driverObj.full_name || '',
       phone_number: driverObj.phone_number || '',
       login_pin: driverObj.login_pin || '4829',
+      marital_status: driverObj.marital_status || 'Single',
+      selfie_url: driverObj.selfie_url || '',
       license_number: driverObj.license_number || '',
       license_expiry: driverObj.license_expiry || '2030-12-31',
-      home_hub_id: driverObj.home_hub_id || '',
-      training_certified: driverObj.training_certified || true,
-      base_monthly_salary_inr: driverObj.base_monthly_salary_inr ? driverObj.base_monthly_salary_inr.toString() : '24000',
+      license_front_url: driverObj.license_front_url || '',
+      license_back_url: driverObj.license_back_url || '',
       aadhaar_number: driverObj.aadhaar_number || '',
-      aadhaar_doc_url: driverObj.aadhaar_doc_url || '',
+      aadhaar_front_url: driverObj.aadhaar_front_url || '',
+      aadhaar_back_url: driverObj.aadhaar_back_url || '',
       pan_number: driverObj.pan_number || '',
-      pan_doc_url: driverObj.pan_doc_url || '',
-      selfie_url: driverObj.selfie_url || '',
+      pan_front_url: driverObj.pan_front_url || '',
       emergency_contact_name: driverObj.emergency_contact_name || '',
       emergency_contact_phone: driverObj.emergency_contact_phone || '',
       emergency_contact_relation: driverObj.emergency_contact_relation || 'Father',
+      bank_name: driverObj.bank_name || 'HDFC Bank',
+      bank_branch: driverObj.bank_branch || '',
       bank_account_number: driverObj.bank_account_number || '',
       bank_ifsc_code: driverObj.bank_ifsc_code || '',
+      home_hub_id: driverObj.home_hub_id || '',
     });
     setShowNewDriver(true);
   };
 
   const resetDriverForm = () => {
     setDriverForm({
-      employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
+      employee_code: `EON-BLR-00${Math.floor(1 + Math.random() * 9)}`,
+      operating_city: 'Bengaluru',
       full_name: '',
       phone_number: '',
       login_pin: '4829',
+      marital_status: 'Single',
+      selfie_url: '',
       license_number: '',
       license_expiry: '2030-12-31',
-      home_hub_id: hubs[0]?.hub_id || '',
-      training_certified: true,
-      base_monthly_salary_inr: '24000',
+      license_front_url: '',
+      license_back_url: '',
       aadhaar_number: '',
-      aadhaar_doc_url: '',
+      aadhaar_front_url: '',
+      aadhaar_back_url: '',
       pan_number: '',
-      pan_doc_url: '',
-      selfie_url: '',
+      pan_front_url: '',
       emergency_contact_name: '',
       emergency_contact_phone: '',
       emergency_contact_relation: 'Father',
+      bank_name: 'HDFC Bank',
+      bank_branch: 'Koramangala 4th Block Branch',
       bank_account_number: '',
-      bank_ifsc_code: '',
+      bank_ifsc_code: 'HDFC0001234',
+      home_hub_id: hubs[0]?.hub_id || '',
     });
   };
 
@@ -1057,106 +1108,360 @@ export default function AdminControlConsole() {
           </form>
         )}
 
-        {/* Onboard / Edit Driver Form Drawer */}
+        {/* COMPLETE COMPREHENSIVE DRIVER ONBOARDING & KYC FORM */}
         {showNewDriver && (
-          <form onSubmit={handleSaveDriver} className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 space-y-4">
+          <form onSubmit={handleSaveDriver} className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 space-y-5">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="font-bold text-cyan-400 text-base">
-                {editingDriverId ? 'Edit Driver Profile & KYC' : 'Driver Onboarding & KYC Registration'}
-              </h3>
+              <div>
+                <h3 className="font-bold text-cyan-400 text-base">
+                  {editingDriverId ? 'Edit Driver Profile & Complete KYC' : 'Driver Onboarding & Complete KYC Registration'}
+                </h3>
+                <p className="text-xs text-slate-400">Provide Personal Info, Driving License, Aadhaar, PAN, Emergency Contact & Bank Account Details</p>
+              </div>
               <button type="button" onClick={() => { setShowNewDriver(false); setEditingDriverId(null); resetDriverForm(); }} className="text-xs text-slate-400">
                 Close
               </button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Employee Code</label>
-                <input
-                  type="text"
-                  value={driverForm.employee_code}
-                  onChange={(e) => setDriverForm({ ...driverForm, employee_code: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  value={driverForm.full_name}
-                  onChange={(e) => setDriverForm({ ...driverForm, full_name: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Mobile Number (Username)</label>
-                <input
-                  type="tel"
-                  value={driverForm.phone_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, phone_number: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-cyan-400 font-bold mb-1">Driver 4-Digit Password PIN</label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={driverForm.login_pin}
-                  onChange={(e) => setDriverForm({ ...driverForm, login_pin: e.target.value })}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold tracking-widest"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Driving License Number</label>
-                <input
-                  type="text"
-                  value={driverForm.license_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, license_number: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Aadhaar Card Number</label>
-                <input
-                  type="text"
-                  value={driverForm.aadhaar_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, aadhaar_number: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">PAN Card Number</label>
-                <input
-                  type="text"
-                  value={driverForm.pan_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, pan_number: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 uppercase"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Emergency Contact Person</label>
-                <input
-                  type="text"
-                  value={driverForm.emergency_contact_name}
-                  onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Bank Account Number</label>
-                <input
-                  type="text"
-                  value={driverForm.bank_account_number}
-                  onChange={(e) => setDriverForm({ ...driverForm, bank_account_number: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
-                />
+
+            {/* SECTION 1: OPERATING CITY, PERSONAL DETAILS & PASSPORT PHOTO */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                <UserCheck size={14} /> 1. Operating City, Personal Info & Profile Picture
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Operating City Location</label>
+                  <select
+                    value={driverForm.operating_city}
+                    onChange={(e) => handleCityChange(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-semibold"
+                  >
+                    <option value="Bengaluru">Bengaluru (EON-BLR)</option>
+                    <option value="Chennai">Chennai (EON-CHN)</option>
+                    <option value="Hyderabad">Hyderabad (EON-HYD)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Employee Code (Auto-Formatted)</label>
+                  <input
+                    type="text"
+                    value={driverForm.employee_code}
+                    onChange={(e) => setDriverForm({ ...driverForm, employee_code: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Driver Full Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Karthik Kumar"
+                    value={driverForm.full_name}
+                    onChange={(e) => setDriverForm({ ...driverForm, full_name: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">10-Digit Registered Mobile Number (Username)</label>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    placeholder="e.g. 9876543210"
+                    value={driverForm.phone_number}
+                    onChange={(e) => setDriverForm({ ...driverForm, phone_number: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-cyan-400 font-bold mb-1">Driver 4-Digit Password PIN</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="4829"
+                    value={driverForm.login_pin}
+                    onChange={(e) => setDriverForm({ ...driverForm, login_pin: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold tracking-widest"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Marital Status</label>
+                  <select
+                    value={driverForm.marital_status}
+                    onChange={(e) => setDriverForm({ ...driverForm, marital_status: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  >
+                    <option value="Single">Single</option>
+                    <option value="Married">Married</option>
+                    <option value="Divorced">Divorced</option>
+                    <option value="Widowed">Widowed</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-3 bg-slate-800/60 p-3 rounded-xl border border-slate-700/80 space-y-2">
+                  <label className="block text-xs text-cyan-300 font-semibold flex items-center gap-1">
+                    <Camera size={14} /> Mandatory Passport Size / Live Driver Selfie Photo
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'selfie_url')}
+                    className="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-cyan-500/20 file:text-cyan-300"
+                  />
+                  {driverForm.selfie_url && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <img src={driverForm.selfie_url} alt="Profile DP Preview" className="w-12 h-12 rounded-full object-cover border-2 border-cyan-400" />
+                      <span className="text-xs text-emerald-400 font-bold">✓ Profile DP Photo Uploaded</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-            <button type="submit" className="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">
-              {editingDriverId ? 'Update Driver Profile & KYC' : 'Save Driver Profile & KYC'}
+
+            {/* SECTION 2: DRIVING LICENSE (NUM & FRONT/BACK PHOTOS) */}
+            <div className="space-y-3 pt-2 border-t border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                <FileText size={14} /> 2. Driving License Credentials & Document Photos
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Driving License Number</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. KA0120220098765"
+                    value={driverForm.license_number}
+                    onChange={(e) => setDriverForm({ ...driverForm, license_number: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">License Expiry Date</label>
+                  <input
+                    type="date"
+                    value={driverForm.license_expiry}
+                    onChange={(e) => setDriverForm({ ...driverForm, license_expiry: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">License Front Photo</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'license_front_url')}
+                    className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+                  />
+                  {driverForm.license_front_url && <span className="text-[10px] text-emerald-400 block mt-1">✓ License Front attached</span>}
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">License Back Photo</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'license_back_url')}
+                    className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+                  />
+                  {driverForm.license_back_url && <span className="text-[10px] text-emerald-400 block mt-1">✓ License Back attached</span>}
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 3: AADHAAR CARD (12 DIGITS & FRONT/BACK PHOTOS) */}
+            <div className="space-y-3 pt-2 border-t border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <ShieldCheck size={14} /> 3. Aadhaar Card Credentials & Photos
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Aadhaar Card Number (12 Digits)</label>
+                  <input
+                    type="text"
+                    maxLength={14}
+                    placeholder="1234 5678 9012"
+                    value={driverForm.aadhaar_number}
+                    onChange={(e) => setDriverForm({ ...driverForm, aadhaar_number: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Aadhaar Front Photo</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'aadhaar_front_url')}
+                    className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+                  />
+                  {driverForm.aadhaar_front_url && <span className="text-[10px] text-emerald-400 block mt-1">✓ Aadhaar Front attached</span>}
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Aadhaar Back Photo</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'aadhaar_back_url')}
+                    className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+                  />
+                  {driverForm.aadhaar_back_url && <span className="text-[10px] text-emerald-400 block mt-1">✓ Aadhaar Back attached</span>}
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 4: PAN CARD DETAILS */}
+            <div className="space-y-3 pt-2 border-t border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <FileText size={14} /> 4. PAN Card Details & Photo
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">PAN Card Number (10 Characters)</label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    placeholder="ABCDE1234F"
+                    value={driverForm.pan_number}
+                    onChange={(e) => setDriverForm({ ...driverForm, pan_number: e.target.value.toUpperCase() })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 uppercase"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">PAN Card Front Photo</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'pan_front_url')}
+                    className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
+                  />
+                  {driverForm.pan_front_url && <span className="text-[10px] text-emerald-400 block mt-1">✓ PAN photo attached</span>}
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 5: EMERGENCY CONTACT PERSON */}
+            <div className="space-y-3 pt-2 border-t border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                <UserCheck size={14} /> 5. Emergency Contact Person Details
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Contact Person Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Suresh Kumar"
+                    value={driverForm.emergency_contact_name}
+                    onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_name: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Emergency Mobile Number (10 Digits)</label>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    placeholder="e.g. 9123456789"
+                    value={driverForm.emergency_contact_phone}
+                    onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_phone: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Relationship</label>
+                  <select
+                    value={driverForm.emergency_contact_relation}
+                    onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_relation: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  >
+                    <option value="Father">Father</option>
+                    <option value="Mother">Mother</option>
+                    <option value="Spouse">Spouse</option>
+                    <option value="Brother">Brother</option>
+                    <option value="Sister">Sister</option>
+                    <option value="Relative">Relative</option>
+                    <option value="Friend">Friend</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 6: DIRECT DEPOSIT BANK DETAILS */}
+            <div className="space-y-3 pt-2 border-t border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <IndianRupee size={14} /> 6. Direct Deposit Bank Account Details
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Bank Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. HDFC Bank / SBI"
+                    value={driverForm.bank_name}
+                    onChange={(e) => setDriverForm({ ...driverForm, bank_name: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Branch Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Koramangala 4th Block"
+                    value={driverForm.bank_branch}
+                    onChange={(e) => setDriverForm({ ...driverForm, bank_branch: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">Account Number</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 5010023489123"
+                    value={driverForm.bank_account_number}
+                    onChange={(e) => setDriverForm({ ...driverForm, bank_account_number: e.target.value })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">IFSC Code</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. HDFC0001234"
+                    value={driverForm.bank_ifsc_code}
+                    onChange={(e) => setDriverForm({ ...driverForm, bank_ifsc_code: e.target.value.toUpperCase() })}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 uppercase"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button type="submit" className="w-full py-3.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs transition">
+              {editingDriverId ? 'Update Driver Profile & KYC' : 'Save Driver Profile & Complete Onboarding'}
             </button>
           </form>
         )}
@@ -1337,8 +1642,10 @@ export default function AdminControlConsole() {
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
+                  <th className="py-2.5 pr-3">Driver Profile DP</th>
                   <th className="py-2.5 pr-3">Employee Code</th>
                   <th className="py-2.5 pr-3">Driver Name</th>
+                  <th className="py-2.5 pr-3">City</th>
                   <th className="py-2.5 pr-3">Mobile (Username)</th>
                   <th className="py-2.5 pr-3">4-Digit PIN</th>
                   <th className="py-2.5 pr-3">Duty Status</th>
@@ -1351,11 +1658,21 @@ export default function AdminControlConsole() {
                   const isActiveOnDuty = activeShifts.some((s) => s.driver_id === d.driver_id);
                   return (
                     <tr key={d.driver_id} className="hover:bg-slate-800/50 transition">
+                      <td className="py-3 pr-3">
+                        {d.selfie_url ? (
+                          <img src={d.selfie_url} alt={d.full_name} className="w-9 h-9 rounded-full object-cover border-2 border-cyan-400" />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-extrabold flex items-center justify-center text-xs">
+                            {d.full_name.substring(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 pr-3 font-bold text-cyan-400">{d.employee_code}</td>
                       <td className="py-3 pr-3 font-semibold text-white cursor-pointer" onClick={() => setSelectedDriverKyc(d)}>
                         {d.full_name}
                       </td>
-                      <td className="py-3 pr-3 text-slate-300">{d.phone_number}</td>
+                      <td className="py-3 pr-3 font-medium text-slate-300">{d.operating_city || 'Bengaluru'}</td>
+                      <td className="py-3 pr-3 text-slate-300 font-bold">{d.phone_number}</td>
                       <td className="py-3 pr-3 text-cyan-300 font-bold tracking-widest">{d.login_pin || '4829'}</td>
                       <td className="py-3 pr-3">
                         <span className={`px-2 py-0.5 rounded-full font-semibold text-[10px] ${
@@ -1505,17 +1822,17 @@ export default function AdminControlConsole() {
               <div className="flex justify-between items-start border-b border-slate-800 pb-3">
                 <div className="flex items-center gap-3">
                   {selectedDriverKyc.selfie_url ? (
-                    <img src={selectedDriverKyc.selfie_url} alt="Selfie" className="w-14 h-14 rounded-2xl object-cover border-2 border-cyan-400" />
+                    <img src={selectedDriverKyc.selfie_url} alt="Selfie DP" className="w-16 h-16 rounded-full object-cover border-2 border-cyan-400" />
                   ) : (
-                    <div className="w-14 h-14 rounded-2xl bg-cyan-500 text-slate-950 font-black text-xl flex items-center justify-center">
+                    <div className="w-16 h-16 rounded-full bg-cyan-500 text-slate-950 font-black text-xl flex items-center justify-center">
                       {selectedDriverKyc.full_name.substring(0, 2).toUpperCase()}
                     </div>
                   )}
                   <div>
-                    <span className="text-xs text-cyan-400 font-bold">{selectedDriverKyc.employee_code}</span>
+                    <span className="text-xs text-cyan-400 font-bold">{selectedDriverKyc.employee_code} • {selectedDriverKyc.operating_city || 'Bengaluru'}</span>
                     <h3 className="text-xl font-bold text-white">{selectedDriverKyc.full_name}</h3>
-                    <p className="text-xs text-slate-400">Username / Phone: <strong className="text-slate-200">{selectedDriverKyc.phone_number}</strong></p>
-                    <p className="text-xs text-slate-400">Password PIN: <strong className="text-cyan-300 font-bold tracking-widest">{selectedDriverKyc.login_pin || '4829'}</strong></p>
+                    <p className="text-xs text-slate-400">Mobile / Username: <strong className="text-slate-200">{selectedDriverKyc.phone_number}</strong></p>
+                    <p className="text-xs text-slate-400">4-Digit PIN: <strong className="text-cyan-300 font-bold tracking-widest">{selectedDriverKyc.login_pin || '4829'}</strong></p>
                   </div>
                 </div>
                 <button onClick={() => setSelectedDriverKyc(null)} className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white text-xs">
@@ -1524,7 +1841,7 @@ export default function AdminControlConsole() {
               </div>
 
               <div className="flex items-center justify-between bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                <span className="text-xs text-slate-300 font-bold">Profile Status:</span>
+                <span className="text-xs text-slate-300 font-bold">Profile Status & Actions:</span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => handleToggleDriverStatus(selectedDriverKyc.driver_id, selectedDriverKyc.is_active)}
@@ -1532,7 +1849,7 @@ export default function AdminControlConsole() {
                       selectedDriverKyc.is_active !== false ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'
                     }`}
                   >
-                    {selectedDriverKyc.is_active !== false ? '● Active' : '○ Deactivated'}
+                    {selectedDriverKyc.is_active !== false ? '● Active Profile' : '○ Deactivated'}
                   </button>
                   <button
                     onClick={() => handleEditDriverClick(selectedDriverKyc)}
@@ -1553,11 +1870,28 @@ export default function AdminControlConsole() {
                 <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
                   <span className="text-slate-400 font-semibold block">Driving License</span>
                   <p className="text-white font-bold text-sm">{selectedDriverKyc.license_number}</p>
+                  <p className="text-slate-400">Expiry: {selectedDriverKyc.license_expiry}</p>
                 </div>
                 <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
                   <span className="text-slate-400 font-semibold block">Aadhaar Card</span>
                   <p className="text-white font-bold text-sm">{selectedDriverKyc.aadhaar_number || '9876 5432 1012'}</p>
                 </div>
+                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
+                  <span className="text-slate-400 font-semibold block">PAN Card Number</span>
+                  <p className="text-white font-bold text-sm">{selectedDriverKyc.pan_number || 'ABCDE1234F'}</p>
+                </div>
+                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
+                  <span className="text-slate-400 font-semibold block">Emergency Contact</span>
+                  <p className="text-amber-300 font-bold text-sm">{selectedDriverKyc.emergency_contact_name || 'Suresh Kumar'}</p>
+                  <p className="text-slate-300">Phone: {selectedDriverKyc.emergency_contact_phone || '9123456789'}</p>
+                </div>
+              </div>
+
+              <div className="bg-slate-800/60 p-3.5 rounded-xl text-xs space-y-1">
+                <span className="text-slate-400 font-semibold block">Direct Deposit Bank Details</span>
+                <p className="text-white font-bold">{selectedDriverKyc.bank_name || 'HDFC Bank'} ({selectedDriverKyc.bank_branch || 'Branch'})</p>
+                <p className="text-emerald-400 font-bold">A/C: {selectedDriverKyc.bank_account_number || '5010023489123'}</p>
+                <p className="text-slate-300">IFSC: {selectedDriverKyc.bank_ifsc_code || 'HDFC0001234'}</p>
               </div>
 
               <button onClick={() => setSelectedDriverKyc(null)} className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">
