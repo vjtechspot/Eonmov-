@@ -401,30 +401,32 @@ export default function ActiveShiftOperations({ supabase, activeShift, onTelemet
           <div className="space-y-3 pt-2 border-t border-slate-800 text-xs">
             <div>
               <label className="block text-cyan-400 mb-1 flex items-center gap-1">
-                <Camera size={13} /> 1. Upload Start Odometer Photo
+                <Camera size={13} /> 1. Live Start Odometer Photo (Camera Only)
               </label>
               <input
                 type="file"
                 accept="image/*"
+                capture="environment"
                 onChange={(e) => handleFileUpload(e, setStartOdoPhoto)}
                 required
                 className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
               />
-              {startOdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ Odometer photo attached</span>}
+              {startOdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ Odometer photo captured</span>}
             </div>
 
             <div>
               <label className="block text-cyan-400 mb-1 flex items-center gap-1">
-                <Camera size={13} /> 2. Upload PDO / Package Inspection Photo
+                <Camera size={13} /> 2. Live PDO / Package Inspection Photo (Camera Only)
               </label>
               <input
                 type="file"
                 accept="image/*"
+                capture="environment"
                 onChange={(e) => handleFileUpload(e, setPdoPhoto)}
                 required
                 className="text-xs text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
               />
-              {pdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ PDO photo attached</span>}
+              {pdoPhoto && <span className="text-[10px] text-emerald-400 block mt-1">✓ PDO photo captured</span>}
             </div>
           </div>
 

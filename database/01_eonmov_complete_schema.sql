@@ -144,6 +144,25 @@ ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS start_lng DECIMAL(10, 7);
 ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS driver_selfie_url TEXT;
 ALTER TABLE driver_shifts ADD COLUMN IF NOT EXISTS vehicle_front_photo_url TEXT;
 
+-- Foreign key ON DELETE CASCADE alterations for seamless vehicle & driver deletion
+ALTER TABLE driver_shifts DROP CONSTRAINT IF EXISTS driver_shifts_driver_id_fkey;
+ALTER TABLE driver_shifts ADD CONSTRAINT driver_shifts_driver_id_fkey FOREIGN KEY (driver_id) REFERENCES drivers(driver_id) ON DELETE CASCADE;
+
+ALTER TABLE driver_shifts DROP CONSTRAINT IF EXISTS driver_shifts_vehicle_id_fkey;
+ALTER TABLE driver_shifts ADD CONSTRAINT driver_shifts_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE;
+
+ALTER TABLE trips DROP CONSTRAINT IF EXISTS trips_driver_id_fkey;
+ALTER TABLE trips ADD CONSTRAINT trips_driver_id_fkey FOREIGN KEY (driver_id) REFERENCES drivers(driver_id) ON DELETE CASCADE;
+
+ALTER TABLE trips DROP CONSTRAINT IF EXISTS trips_vehicle_id_fkey;
+ALTER TABLE trips ADD CONSTRAINT trips_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE;
+
+ALTER TABLE driver_claims DROP CONSTRAINT IF EXISTS driver_claims_driver_id_fkey;
+ALTER TABLE driver_claims ADD CONSTRAINT driver_claims_driver_id_fkey FOREIGN KEY (driver_id) REFERENCES drivers(driver_id) ON DELETE CASCADE;
+
+ALTER TABLE vehicle_telemetry DROP CONSTRAINT IF EXISTS vehicle_telemetry_vehicle_id_fkey;
+ALTER TABLE vehicle_telemetry ADD CONSTRAINT vehicle_telemetry_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE;
+
 CREATE TABLE IF NOT EXISTS trips (
     trip_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     manifest_code VARCHAR(50) UNIQUE NOT NULL,

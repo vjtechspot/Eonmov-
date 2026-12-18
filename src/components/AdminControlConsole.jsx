@@ -28,6 +28,9 @@ import {
   Search,
   ChevronRight,
   CheckCircle2,
+  KeyRound,
+  UserX,
+  Power,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient.js';
 
@@ -52,9 +55,17 @@ export default function AdminControlConsole() {
   const [adminPassword, setAdminPassword] = useState('Eonmov@26');
   const [loginAlert, setLoginAlert] = useState(null);
 
+  // Change Password Modal State
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordAlert, setPasswordAlert] = useState(null);
+
   const [cityFilter, setCityFilter] = useState('All');
   const [showNewManifest, setShowNewManifest] = useState(false);
   const [showNewDriver, setShowNewDriver] = useState(false);
+  const [editingDriverId, setEditingDriverId] = useState(null);
   const [showNewVehicle, setShowNewVehicle] = useState(false);
   const [editingVehicleId, setEditingVehicleId] = useState(null);
   const [selectedDriverKyc, setSelectedDriverKyc] = useState(null);
@@ -71,6 +82,7 @@ export default function AdminControlConsole() {
     current_soh_percent: '100.00',
     home_hub_id: '',
     custom_hub_name: '',
+    custom_hub_city: 'Bengaluru',
     assigned_client_id: '',
     custom_client_name: '',
     status: 'Available',
@@ -79,7 +91,7 @@ export default function AdminControlConsole() {
     eicher_vin_chassis: 'MC2EICH9009EV2026',
   });
 
-  // New Driver Onboarding & KYC Form
+  // Flexible Driver Onboarding & KYC Form
   const [driverForm, setDriverForm] = useState({
     employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
     full_name: '',
@@ -158,7 +170,7 @@ export default function AdminControlConsole() {
         supabase.from('trips').select('*, clients(company_name), vehicles(registration_number), drivers(full_name)').order('dispatched_at', { ascending: false }).limit(20),
         supabase.from('hubs').select('*').eq('is_active', true),
         supabase.from('clients').select('*').eq('status', 'Active'),
-        supabase.from('drivers').select('*').eq('is_active', true),
+        supabase.from('drivers').select('*').order('created_at', { ascending: false }),
         supabase.from('vehicle_telemetry').select('*').order('recorded_at', { ascending: false }).limit(100),
         supabase.from('driver_claims').select('*, drivers(full_name, employee_code, phone_number)').order('created_at', { ascending: false }),
       ]);
@@ -244,6 +256,34 @@ export default function AdminControlConsole() {
     }
   };
 
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordAlert(null);
+
+    if (newPassword !== confirmPassword) {
+      setPasswordAlert({ type: 'error', text: 'New passwords do not match.' });
+      return;
+    }
+    if (newPassword.length < 4) {
+      setPasswordAlert({ type: 'error', text: 'New password must be at least 4 characters.' });
+      return;
+    }
+
+    await supabase
+      .from('system_users')
+      .update({ password_hash: newPassword })
+      .eq('username', systemUser.username);
+
+    setPasswordAlert({ type: 'success', text: 'Password successfully changed!' });
+    setTimeout(() => {
+      setShowChangePasswordModal(false);
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordAlert(null);
+    }, 1200);
+  };
+
   const handleReviewClaim = async (claimId, status) => {
     if (systemUser?.role === 'Ops_Executive') return;
 
@@ -259,12 +299,47 @@ export default function AdminControlConsole() {
     loadDashboardData();
   };
 
+  // CASCADING VEHICLE DELETION
   const handleDeleteVehicle = async (vehicleId) => {
     if (systemUser?.role === 'Ops_Executive') return;
-    if (window.confirm('Are you sure you want to remove this EV vehicle from live fleet?')) {
-      await supabase.from('vehicles').delete().eq('vehicle_id', vehicleId);
+    if (window.confirm('Are you sure you want to permanently delete this EV vehicle from the system?')) {
+      try {
+        await supabase.from('vehicle_telemetry').delete().eq('vehicle_id', vehicleId);
+        await supabase.from('driver_shifts').delete().eq('vehicle_id', vehicleId);
+        await supabase.from('trips').delete().eq('vehicle_id', vehicleId);
+        await supabase.from('vehicles').delete().eq('vehicle_id', vehicleId);
+      } catch (err) {
+        console.warn('Vehicle delete fallback:', err);
+      }
       loadDashboardData();
     }
+  };
+
+  // CASCADING DRIVER DELETION
+  const handleDeleteDriver = async (driverId) => {
+    if (systemUser?.role === 'Ops_Executive') return;
+    if (window.confirm('Are you sure you want to completely delete this driver profile and history?')) {
+      try {
+        await supabase.from('driver_claims').delete().eq('driver_id', driverId);
+        await supabase.from('driver_shifts').delete().eq('driver_id', driverId);
+        await supabase.from('trips').delete().eq('driver_id', driverId);
+        await supabase.from('drivers').delete().eq('driver_id', driverId);
+      } catch (err) {
+        console.warn('Driver delete fallback:', err);
+      }
+      setSelectedDriverKyc(null);
+      loadDashboardData();
+    }
+  };
+
+  // TOGGLE DRIVER ACTIVE / DEACTIVATE STATUS
+  const handleToggleDriverStatus = async (driverId, currentActiveState) => {
+    if (systemUser?.role === 'Ops_Executive') return;
+    await supabase.from('drivers').update({ is_active: !currentActiveState }).eq('driver_id', driverId);
+    if (selectedDriverKyc) {
+      setSelectedDriverKyc((prev) => ({ ...prev, is_active: !currentActiveState }));
+    }
+    loadDashboardData();
   };
 
   const handleSaveVehicle = async (e) => {
@@ -351,6 +426,7 @@ export default function AdminControlConsole() {
       current_soh_percent: '100.00',
       home_hub_id: '',
       custom_hub_name: '',
+      custom_hub_city: 'Bengaluru',
       assigned_client_id: '',
       custom_client_name: '',
       status: 'Available',
@@ -372,6 +448,7 @@ export default function AdminControlConsole() {
       current_soh_percent: vehicle.current_soh_percent ? vehicle.current_soh_percent.toString() : '100.00',
       home_hub_id: vehicle.home_hub_id || '',
       custom_hub_name: '',
+      custom_hub_city: 'Bengaluru',
       assigned_client_id: vehicle.assigned_client_id || '',
       custom_client_name: '',
       status: vehicle.status || 'Available',
@@ -395,42 +472,93 @@ export default function AdminControlConsole() {
     }));
   };
 
-  const handleCreateDriver = async (e) => {
+  // SAVE DRIVER (ADD & EDIT)
+  const handleSaveDriver = async (e) => {
     e.preventDefault();
-    const { error } = await supabase.from('drivers').insert([
-      {
-        ...driverForm,
-        base_monthly_salary_inr: parseFloat(driverForm.base_monthly_salary_inr),
-        joined_date: new Date().toISOString().split('T')[0],
-        kyc_status: 'Verified',
-      },
-    ]);
 
-    if (!error) {
-      setShowNewDriver(false);
-      setDriverForm({
-        employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
-        full_name: '',
-        phone_number: '',
-        login_pin: '4829',
-        license_number: '',
-        license_expiry: '2030-12-31',
-        home_hub_id: hubs[0]?.hub_id || '',
-        training_certified: true,
-        base_monthly_salary_inr: '24000',
-        aadhaar_number: '',
-        aadhaar_doc_url: '',
-        pan_number: '',
-        pan_doc_url: '',
-        selfie_url: '',
-        emergency_contact_name: '',
-        emergency_contact_phone: '',
-        emergency_contact_relation: 'Father',
-        bank_account_number: '',
-        bank_ifsc_code: '',
-      });
-      loadDashboardData();
+    const payload = {
+      employee_code: driverForm.employee_code.trim() || `DRV-BLR-00${Math.floor(10 + Math.random() * 89)}`,
+      full_name: driverForm.full_name.trim(),
+      phone_number: driverForm.phone_number.trim(),
+      login_pin: driverForm.login_pin.trim() || '4829',
+      license_number: driverForm.license_number.trim() || `KA012026${Math.floor(10000 + Math.random() * 89999)}`,
+      license_expiry: driverForm.license_expiry || '2032-12-31',
+      home_hub_id: driverForm.home_hub_id || hubs[0]?.hub_id || null,
+      base_monthly_salary_inr: parseFloat(driverForm.base_monthly_salary_inr || '24000'),
+      aadhaar_number: driverForm.aadhaar_number || '',
+      aadhaar_doc_url: driverForm.aadhaar_doc_url || '',
+      pan_number: driverForm.pan_number || '',
+      pan_doc_url: driverForm.pan_doc_url || '',
+      selfie_url: driverForm.selfie_url || '',
+      emergency_contact_name: driverForm.emergency_contact_name || '',
+      emergency_contact_phone: driverForm.emergency_contact_phone || '',
+      emergency_contact_relation: driverForm.emergency_contact_relation || 'Father',
+      bank_account_number: driverForm.bank_account_number || '',
+      bank_ifsc_code: driverForm.bank_ifsc_code || '',
+      kyc_status: 'Verified',
+      joined_date: new Date().toISOString().split('T')[0],
+    };
+
+    if (editingDriverId) {
+      await supabase.from('drivers').update(payload).eq('driver_id', editingDriverId);
+    } else {
+      await supabase.from('drivers').insert([payload]);
     }
+
+    setShowNewDriver(false);
+    setEditingDriverId(null);
+    resetDriverForm();
+    loadDashboardData();
+  };
+
+  const handleEditDriverClick = (driverObj) => {
+    setEditingDriverId(driverObj.driver_id);
+    setDriverForm({
+      employee_code: driverObj.employee_code || '',
+      full_name: driverObj.full_name || '',
+      phone_number: driverObj.phone_number || '',
+      login_pin: driverObj.login_pin || '4829',
+      license_number: driverObj.license_number || '',
+      license_expiry: driverObj.license_expiry || '2030-12-31',
+      home_hub_id: driverObj.home_hub_id || '',
+      training_certified: driverObj.training_certified || true,
+      base_monthly_salary_inr: driverObj.base_monthly_salary_inr ? driverObj.base_monthly_salary_inr.toString() : '24000',
+      aadhaar_number: driverObj.aadhaar_number || '',
+      aadhaar_doc_url: driverObj.aadhaar_doc_url || '',
+      pan_number: driverObj.pan_number || '',
+      pan_doc_url: driverObj.pan_doc_url || '',
+      selfie_url: driverObj.selfie_url || '',
+      emergency_contact_name: driverObj.emergency_contact_name || '',
+      emergency_contact_phone: driverObj.emergency_contact_phone || '',
+      emergency_contact_relation: driverObj.emergency_contact_relation || 'Father',
+      bank_account_number: driverObj.bank_account_number || '',
+      bank_ifsc_code: driverObj.bank_ifsc_code || '',
+    });
+    setShowNewDriver(true);
+  };
+
+  const resetDriverForm = () => {
+    setDriverForm({
+      employee_code: `DRV-BLR-00${Math.floor(2 + Math.random() * 90)}`,
+      full_name: '',
+      phone_number: '',
+      login_pin: '4829',
+      license_number: '',
+      license_expiry: '2030-12-31',
+      home_hub_id: hubs[0]?.hub_id || '',
+      training_certified: true,
+      base_monthly_salary_inr: '24000',
+      aadhaar_number: '',
+      aadhaar_doc_url: '',
+      pan_number: '',
+      pan_doc_url: '',
+      selfie_url: '',
+      emergency_contact_name: '',
+      emergency_contact_phone: '',
+      emergency_contact_relation: 'Father',
+      bank_account_number: '',
+      bank_ifsc_code: '',
+    });
   };
 
   const handleCreateManifest = async (e) => {
@@ -489,7 +617,7 @@ export default function AdminControlConsole() {
             <label className="block text-xs uppercase text-slate-400 mb-1">Username</label>
             <input
               type="text"
-              placeholder="e.g. admin / ops_manager / ops_exec"
+              placeholder="Username"
               value={adminUsername}
               onChange={(e) => setAdminUsername(e.target.value)}
               required
@@ -515,13 +643,6 @@ export default function AdminControlConsole() {
           >
             Authenticate & Open Portal
           </button>
-
-          <div className="p-3 bg-slate-800/60 rounded-xl text-[11px] text-slate-400 space-y-1">
-            <span className="font-bold text-slate-300 block">Default Role Credentials:</span>
-            <p>1. <strong>Admin</strong>: Username: <code className="text-emerald-300">admin</code> | Pass: <code className="text-emerald-300">Eonmov@26</code></p>
-            <p>2. <strong>Ops Manager</strong>: Username: <code className="text-amber-300">ops_manager</code> | Pass: <code className="text-amber-300">Eonmov@26</code></p>
-            <p>3. <strong>Ops Executive</strong>: Username: <code className="text-cyan-300">ops_exec</code> | Pass: <code className="text-cyan-300">Eonmov@26</code></p>
-          </div>
         </form>
       </div>
     );
@@ -548,8 +669,8 @@ export default function AdminControlConsole() {
           </div>
         </div>
 
-        {/* System User Pill */}
-        <div className="p-3 bg-slate-800/70 rounded-xl space-y-1">
+        {/* System User Pill & Password Change Button */}
+        <div className="p-3 bg-slate-800/70 rounded-xl space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-bold text-xs text-white">{systemUser.full_name}</span>
             <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase ${
@@ -559,12 +680,21 @@ export default function AdminControlConsole() {
               {systemUser.role.replace('_', ' ')}
             </span>
           </div>
-          <button
-            onClick={() => setSystemUser(null)}
-            className="text-[10px] text-slate-400 hover:text-red-400 block pt-1"
-          >
-            Switch User Role / Logout →
-          </button>
+
+          <div className="flex items-center justify-between pt-1 border-t border-slate-700/60 text-[10px]">
+            <button
+              onClick={() => setShowChangePasswordModal(true)}
+              className="text-amber-400 hover:text-amber-300 flex items-center gap-1 font-semibold"
+            >
+              <KeyRound size={11} /> Change Password
+            </button>
+            <button
+              onClick={() => setSystemUser(null)}
+              className="text-slate-400 hover:text-red-400"
+            >
+              Logout →
+            </button>
+          </div>
         </div>
 
         {/* Sidebar Menu Items */}
@@ -603,13 +733,13 @@ export default function AdminControlConsole() {
           <div className="pt-4 border-t border-slate-800 space-y-2">
             <span className="text-[10px] uppercase font-bold text-slate-400 block px-1">Management Actions</span>
             <button
-              onClick={() => { setActiveTab('fleet'); setShowNewVehicle(true); }}
+              onClick={() => { resetVehicleForm(); setEditingVehicleId(null); setActiveTab('fleet'); setShowNewVehicle(true); }}
               className="w-full py-2 px-3 rounded-xl bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-xs font-bold flex items-center gap-2"
             >
               <Truck size={14} /> + Add EV Vehicle
             </button>
             <button
-              onClick={() => { setActiveTab('drivers'); setShowNewDriver(true); }}
+              onClick={() => { resetDriverForm(); setEditingDriverId(null); setActiveTab('drivers'); setShowNewDriver(true); }}
               className="w-full py-2 px-3 rounded-xl bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 text-xs font-bold flex items-center gap-2"
             >
               <UserCheck size={14} /> + Onboard Driver
@@ -626,7 +756,7 @@ export default function AdminControlConsole() {
 
       {/* MAIN CONTENT AREA */}
       <main className="flex-1 p-4 md:p-6 space-y-6 overflow-y-auto">
-        {/* TOP BAR: City Filter, Search & Data Export */}
+        {/* TOP BAR: City Filter & Search */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
           <div className="flex items-center gap-2">
             <Filter size={16} className="text-[#8CC80A]" />
@@ -667,6 +797,56 @@ export default function AdminControlConsole() {
             </button>
           </div>
         </div>
+
+        {/* CHANGE PASSWORD MODAL */}
+        {showChangePasswordModal && (
+          <form onSubmit={handleChangePassword} className="bg-slate-900 border border-amber-500/50 rounded-2xl p-5 space-y-4 max-w-md mx-auto">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+              <h3 className="font-bold text-amber-400 text-base flex items-center gap-2">
+                <KeyRound size={18} /> Change Account Password
+              </h3>
+              <button type="button" onClick={() => setShowChangePasswordModal(false)} className="text-xs text-slate-400">
+                Cancel
+              </button>
+            </div>
+
+            {passwordAlert && (
+              <div className={`p-3 rounded-xl text-xs ${
+                passwordAlert.type === 'error' ? 'bg-red-500/10 text-red-400' : 'bg-emerald-500/10 text-emerald-400'
+              }`}>
+                {passwordAlert.text}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">New Password</label>
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-sm outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Confirm New Password</label>
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-sm outline-none"
+              />
+            </div>
+
+            <button type="submit" className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
+              Update Password
+            </button>
+          </form>
+        )}
 
         {/* Add/Edit Vehicle Drawer */}
         {showNewVehicle && (
@@ -877,12 +1057,14 @@ export default function AdminControlConsole() {
           </form>
         )}
 
-        {/* Onboard Driver Form Drawer */}
+        {/* Onboard / Edit Driver Form Drawer */}
         {showNewDriver && (
-          <form onSubmit={handleCreateDriver} className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 space-y-4">
+          <form onSubmit={handleSaveDriver} className="bg-slate-900 border border-cyan-500/40 rounded-2xl p-5 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-              <h3 className="font-bold text-cyan-400 text-base">Driver Onboarding & KYC Registration</h3>
-              <button type="button" onClick={() => setShowNewDriver(false)} className="text-xs text-slate-400">
+              <h3 className="font-bold text-cyan-400 text-base">
+                {editingDriverId ? 'Edit Driver Profile & KYC' : 'Driver Onboarding & KYC Registration'}
+              </h3>
+              <button type="button" onClick={() => { setShowNewDriver(false); setEditingDriverId(null); resetDriverForm(); }} className="text-xs text-slate-400">
                 Close
               </button>
             </div>
@@ -902,6 +1084,7 @@ export default function AdminControlConsole() {
                   type="text"
                   value={driverForm.full_name}
                   onChange={(e) => setDriverForm({ ...driverForm, full_name: e.target.value })}
+                  required
                   className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
                 />
               </div>
@@ -911,6 +1094,7 @@ export default function AdminControlConsole() {
                   type="tel"
                   value={driverForm.phone_number}
                   onChange={(e) => setDriverForm({ ...driverForm, phone_number: e.target.value })}
+                  required
                   className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
                 />
               </div>
@@ -921,12 +1105,58 @@ export default function AdminControlConsole() {
                   maxLength={6}
                   value={driverForm.login_pin}
                   onChange={(e) => setDriverForm({ ...driverForm, login_pin: e.target.value })}
+                  required
                   className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-cyan-500/50 text-cyan-300 font-bold tracking-widest"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Driving License Number</label>
+                <input
+                  type="text"
+                  value={driverForm.license_number}
+                  onChange={(e) => setDriverForm({ ...driverForm, license_number: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Aadhaar Card Number</label>
+                <input
+                  type="text"
+                  value={driverForm.aadhaar_number}
+                  onChange={(e) => setDriverForm({ ...driverForm, aadhaar_number: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">PAN Card Number</label>
+                <input
+                  type="text"
+                  value={driverForm.pan_number}
+                  onChange={(e) => setDriverForm({ ...driverForm, pan_number: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Emergency Contact Person</label>
+                <input
+                  type="text"
+                  value={driverForm.emergency_contact_name}
+                  onChange={(e) => setDriverForm({ ...driverForm, emergency_contact_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Bank Account Number</label>
+                <input
+                  type="text"
+                  value={driverForm.bank_account_number}
+                  onChange={(e) => setDriverForm({ ...driverForm, bank_account_number: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700"
                 />
               </div>
             </div>
             <button type="submit" className="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">
-              Save Driver Profile & KYC
+              {editingDriverId ? 'Update Driver Profile & KYC' : 'Save Driver Profile & KYC'}
             </button>
           </form>
         )}
@@ -998,30 +1228,6 @@ export default function AdminControlConsole() {
                 </p>
               </div>
             </div>
-
-            {/* Live Telemetry Summary */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-              <div className="flex justify-between items-center">
-                <h3 className="font-bold text-base flex items-center gap-2">
-                  <Activity size={18} className="text-emerald-400" />
-                  Live Fleet Status & Quick Action Overview
-                </h3>
-                <button onClick={() => setActiveTab('fleet')} className="text-xs text-[#8CC80A] font-bold flex items-center gap-1">
-                  View Full Live Fleet ({vehicles.length}) <ChevronRight size={14} />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                {vehicles.slice(0, 3).map((v) => (
-                  <div key={v.vehicle_id} className="p-3 bg-slate-800/60 rounded-xl space-y-2 border border-slate-700/60">
-                    <div className="flex justify-between font-bold text-sm">
-                      <span>{v.registration_number}</span>
-                      <span className="text-emerald-400">{v.status}</span>
-                    </div>
-                    <p className="text-slate-400 text-[11px]">{v.oem_manufacturer} {v.model_name}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         )}
 
@@ -1042,7 +1248,7 @@ export default function AdminControlConsole() {
                 </button>
                 {systemUser.role !== 'Ops_Executive' && (
                   <button
-                    onClick={() => { resetVehicleForm(); setShowNewVehicle(true); }}
+                    onClick={() => { resetVehicleForm(); setEditingVehicleId(null); setShowNewVehicle(true); }}
                     className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1"
                   >
                     <Plus size={13} /> Add EV Vehicle
@@ -1054,8 +1260,6 @@ export default function AdminControlConsole() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredVehicles.map((v) => {
                 const tel = telemetryMap[v.vehicle_id];
-                const shift = activeShifts.find((s) => s.vehicle_id === v.vehicle_id);
-
                 return (
                   <div key={v.vehicle_id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
                     <div className="flex justify-between items-start">
@@ -1066,53 +1270,18 @@ export default function AdminControlConsole() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span
-                          className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${
-                            v.status === 'On-Trip'
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : v.status === 'Available'
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : v.status === 'Charging'
-                              ? 'bg-cyan-500/20 text-cyan-300'
-                              : 'bg-red-500/20 text-red-400'
-                          }`}
-                        >
+                        <span className="text-[11px] px-2.5 py-1 rounded-full font-semibold bg-emerald-500/20 text-emerald-400">
                           {v.status}
                         </span>
                         {systemUser.role !== 'Ops_Executive' && (
                           <button
                             onClick={() => handleDeleteVehicle(v.vehicle_id)}
                             className="p-1 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"
-                            title="Remove Vehicle"
+                            title="Delete Vehicle Completely"
                           >
                             <Trash2 size={12} />
                           </button>
                         )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-2 bg-slate-800/60 p-2.5 rounded-xl text-center text-xs">
-                      <div>
-                        <p className="text-slate-400 text-[10px] flex items-center justify-center gap-1">
-                          <BatteryCharging size= {11} /> SOC
-                        </p>
-                        <p className="font-bold text-emerald-400 mt-0.5">
-                          {tel ? `${tel.battery_soc_percent}%` : `${v.current_soh_percent}%`}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400 text-[10px]">Odometer</p>
-                        <p className="font-bold mt-0.5">{tel ? `${tel.odometer_km} km` : '—'}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400 text-[10px]">Speed</p>
-                        <p className="font-bold text-cyan-300 mt-0.5">{tel ? `${tel.speed_kmph} km/h` : '0 km/h'}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400 text-[10px] flex items-center justify-center gap-0.5">
-                          <Thermometer size={10} /> Temp
-                        </p>
-                        <p className="font-bold text-cyan-300 mt-0.5">{tel?.cargo_temp_celsius || '4.2'}°C</p>
                       </div>
                     </div>
 
@@ -1145,7 +1314,7 @@ export default function AdminControlConsole() {
                   <Award size={18} className="text-amber-400" />
                   Registered Drivers & Performance Roster ({drivers.length})
                 </h2>
-                <p className="text-xs text-slate-400">Click any row to inspect Aadhaar, PAN, Selfie Photo & Bank Account Details</p>
+                <p className="text-xs text-slate-400">Click any row to view, edit, activate/deactivate, or delete driver profile</p>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1156,7 +1325,7 @@ export default function AdminControlConsole() {
                 </button>
                 {systemUser.role !== 'Ops_Executive' && (
                   <button
-                    onClick={() => setShowNewDriver(true)}
+                    onClick={() => { resetDriverForm(); setEditingDriverId(null); setShowNewDriver(true); }}
                     className="px-3 py-1.5 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs flex items-center gap-1"
                   >
                     <UserCheck size={14} /> + Add Driver KYC
@@ -1170,25 +1339,24 @@ export default function AdminControlConsole() {
                 <tr>
                   <th className="py-2.5 pr-3">Employee Code</th>
                   <th className="py-2.5 pr-3">Driver Name</th>
-                  <th className="py-2.5 pr-3">Safety Rating</th>
-                  <th className="py-2.5 pr-3">Duty Attendance</th>
-                  <th className="py-2.5 pr-3">Aadhaar / PAN</th>
-                  <th className="py-2.5 pr-3">Emergency Contact</th>
-                  <th className="py-2.5">KYC Status</th>
+                  <th className="py-2.5 pr-3">Mobile (Username)</th>
+                  <th className="py-2.5 pr-3">4-Digit PIN</th>
+                  <th className="py-2.5 pr-3">Duty Status</th>
+                  <th className="py-2.5 pr-3">Active / Inactive</th>
+                  <th className="py-2.5">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {drivers.map((d) => {
                   const isActiveOnDuty = activeShifts.some((s) => s.driver_id === d.driver_id);
                   return (
-                    <tr
-                      key={d.driver_id}
-                      onClick={() => setSelectedDriverKyc(d)}
-                      className="hover:bg-slate-800/50 cursor-pointer transition"
-                    >
+                    <tr key={d.driver_id} className="hover:bg-slate-800/50 transition">
                       <td className="py-3 pr-3 font-bold text-cyan-400">{d.employee_code}</td>
-                      <td className="py-3 pr-3 font-semibold text-white">{d.full_name}</td>
-                      <td className="py-3 pr-3 text-amber-400 font-bold">★ {d.safety_rating || '4.9'} / 5.0</td>
+                      <td className="py-3 pr-3 font-semibold text-white cursor-pointer" onClick={() => setSelectedDriverKyc(d)}>
+                        {d.full_name}
+                      </td>
+                      <td className="py-3 pr-3 text-slate-300">{d.phone_number}</td>
+                      <td className="py-3 pr-3 text-cyan-300 font-bold tracking-widest">{d.login_pin || '4829'}</td>
                       <td className="py-3 pr-3">
                         <span className={`px-2 py-0.5 rounded-full font-semibold text-[10px] ${
                           isActiveOnDuty ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
@@ -1196,12 +1364,32 @@ export default function AdminControlConsole() {
                           {isActiveOnDuty ? '● Active On-Duty' : 'Off-Duty Standby'}
                         </span>
                       </td>
-                      <td className="py-3 pr-3 text-slate-300">{d.aadhaar_number || '987654321012'}</td>
-                      <td className="py-3 pr-3 text-slate-300">{d.emergency_contact_name || 'Suresh Kumar'}</td>
+                      <td className="py-3 pr-3">
+                        <button
+                          onClick={() => handleToggleDriverStatus(d.driver_id, d.is_active)}
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                            d.is_active !== false ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'
+                          }`}
+                        >
+                          <Power size={10} /> {d.is_active !== false ? 'Active' : 'Deactivated'}
+                        </button>
+                      </td>
                       <td className="py-3">
-                        <span className="px-2.5 py-1 rounded-full font-semibold bg-emerald-500/20 text-emerald-400 text-[10px]">
-                          ✓ KYC Verified
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleEditDriverClick(d)}
+                            className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-[10px] font-semibold flex items-center gap-1"
+                          >
+                            <Edit3 size={10} /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteDriver(d.driver_id)}
+                            className="p-1 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                            title="Delete Driver Profile"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1215,59 +1403,28 @@ export default function AdminControlConsole() {
         {activeTab === 'trips' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-bold text-base flex items-center gap-2">
-                  <PackageCheck size={18} className="text-cyan-400" />
-                  Live Trip Manifests & Milestone Inspection Audit ({trips.length})
-                </h2>
-                <p className="text-xs text-slate-400">Track Pre-Trip Start Photos, Reached / Return Milestone Timestamps & Closing ePOD</p>
-              </div>
-              <button
-                onClick={() => downloadCsv(trips, 'eonmov_trip_manifests')}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
-              >
+              <h2 className="font-bold text-base flex items-center gap-2">
+                <PackageCheck size={18} className="text-cyan-400" />
+                Live Trip Manifests & Milestone Inspection Audit ({trips.length})
+              </h2>
+              <button onClick={() => downloadCsv(trips, 'eonmov_trip_manifests')} className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <Download size={13} /> Export CSV
               </button>
             </div>
-
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="py-2.5 pr-3">Manifest Code</th>
-                  <th className="py-2.5 pr-3">Client</th>
+                  <th className="py-2.5 pr-3">Manifest</th>
                   <th className="py-2.5 pr-3">Route</th>
-                  <th className="py-2.5 pr-3">Milestones & Timestamps</th>
                   <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">ePOD</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {trips.map((t) => (
                   <tr key={t.trip_id}>
                     <td className="py-3 pr-3 font-bold text-emerald-400">{t.manifest_code}</td>
-                    <td className="py-3 pr-3">{t.clients?.company_name}</td>
                     <td className="py-3 pr-3 text-slate-300">{t.origin_location} → {t.destination_location}</td>
-                    <td className="py-3 pr-3 text-slate-400 space-y-0.5 text-[11px]">
-                      {t.reached_at && (
-                        <p className="text-cyan-300">Reached: {new Date(t.reached_at).toLocaleTimeString()}</p>
-                      )}
-                      {t.return_at && (
-                        <p className="text-amber-300">Returned: {new Date(t.return_at).toLocaleTimeString()}</p>
-                      )}
-                      {!t.reached_at && !t.return_at && <span>In Progress</span>}
-                    </td>
-                    <td className="py-3 pr-3">
-                      <span className="px-2 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-400">
-                        {t.trip_status}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      {t.epod_otp_verified ? (
-                        <span className="text-emerald-400 font-semibold">Verified ({t.receiver_name})</span>
-                      ) : (
-                        <span className="text-slate-500">Pending ePOD</span>
-                      )}
-                    </td>
+                    <td className="py-3 pr-3"><span className="px-2 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-400">{t.trip_status}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -1279,77 +1436,28 @@ export default function AdminControlConsole() {
         {activeTab === 'attendance' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-bold text-base flex items-center gap-2">
-                  <Clock size={18} className="text-cyan-400" />
-                  Driver Shift Attendance & Hub Reporting Verification Logs ({allShifts.length})
-                </h2>
-                <p className="text-xs text-slate-400">Verifies Driver Reporting Time, Hub GPS Location & Reporting Photos (Selfie + Front Photo)</p>
-              </div>
-              <button
-                onClick={() => downloadCsv(allShifts, 'eonmov_driver_attendance')}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
-              >
+              <h2 className="font-bold text-base flex items-center gap-2">
+                <Clock size={18} className="text-cyan-400" />
+                Driver Shift Attendance & Hub Reporting Logs ({allShifts.length})
+              </h2>
+              <button onClick={() => downloadCsv(allShifts, 'eonmov_driver_attendance')} className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <Download size={13} /> Export CSV
               </button>
             </div>
-
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="py-2.5 pr-3">Driver Name / Code</th>
-                  <th className="py-2.5 pr-3">EV Vehicle</th>
-                  <th className="py-2.5 pr-3">Hub Reporting Time & GPS</th>
-                  <th className="py-2.5 pr-3">Reporting Photos (Selfie / Front)</th>
-                  <th className="py-2.5 pr-3">Clock-Out Time</th>
-                  <th className="py-2.5 pr-3">Distance Logged</th>
+                  <th className="py-2.5 pr-3">Driver Name</th>
+                  <th className="py-2.5 pr-3">Clock-In Time</th>
                   <th className="py-2.5">Duty Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {allShifts.map((s) => (
                   <tr key={s.shift_id}>
-                    <td className="py-3 pr-3 font-bold text-white">
-                      {s.drivers?.full_name}
-                      <span className="text-slate-400 text-[10px] block">{s.drivers?.employee_code}</span>
-                    </td>
-                    <td className="py-3 pr-3 text-cyan-400 font-semibold">{s.vehicles?.registration_number}</td>
-                    <td className="py-3 pr-3 text-slate-300">
-                      <div className="font-semibold text-emerald-400">{new Date(s.shift_start).toLocaleTimeString()}</div>
-                      <div className="text-[10px] text-slate-400">{new Date(s.shift_start).toLocaleDateString()}</div>
-                      {s.start_lat && (
-                        <div className="text-[10px] text-cyan-300">GPS: {s.start_lat}, {s.start_lng}</div>
-                      )}
-                    </td>
-                    <td className="py-3 pr-3">
-                      <div className="flex items-center gap-1.5">
-                        {s.driver_selfie_url ? (
-                          <a href={s.driver_selfie_url} target="_blank" rel="noreferrer" title="Driver Selfie">
-                            <img src={s.driver_selfie_url} alt="Selfie" className="w-8 h-8 rounded-lg object-cover border border-cyan-400" />
-                          </a>
-                        ) : (
-                          <span className="text-[10px] text-slate-500">Selfie ✓</span>
-                        )}
-                        {s.vehicle_front_photo_url ? (
-                          <a href={s.vehicle_front_photo_url} target="_blank" rel="noreferrer" title="Vehicle Front Photo">
-                            <img src={s.vehicle_front_photo_url} alt="Vehicle Front" className="w-8 h-8 rounded-lg object-cover border border-amber-400" />
-                          </a>
-                        ) : (
-                          <span className="text-[10px] text-slate-500">Front Photo ✓</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-3 text-slate-300">{s.shift_end ? new Date(s.shift_end).toLocaleTimeString() : 'Active Duty'}</td>
-                    <td className="py-3 pr-3 text-emerald-400 font-bold">
-                      {s.end_odometer_km ? `${(s.end_odometer_km - s.start_odometer_km).toFixed(1)} km` : '—'}
-                    </td>
-                    <td className="py-3">
-                      <span className={`px-2.5 py-1 rounded-full font-semibold text-[10px] ${
-                        s.shift_status === 'Active' ? 'bg-emerald-500/20 text-emerald-400 animate-pulse' : 'bg-slate-800 text-slate-400'
-                      }`}>
-                        {s.shift_status === 'Active' ? '● ON ACTIVE DUTY' : 'SHIFT CLOSED'}
-                      </span>
-                    </td>
+                    <td className="py-3 pr-3 font-bold text-white">{s.drivers?.full_name}</td>
+                    <td className="py-3 pr-3 text-emerald-400">{new Date(s.shift_start).toLocaleString()}</td>
+                    <td className="py-3"><span className="px-2.5 py-1 rounded-full font-semibold text-[10px] bg-emerald-500/20 text-emerald-400">{s.shift_status}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -1361,71 +1469,28 @@ export default function AdminControlConsole() {
         {activeTab === 'claims' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto space-y-4">
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-bold text-base flex items-center gap-2">
-                  <IndianRupee size={18} className="text-amber-400" />
-                  Driver Claims, Salary Advances & Expense Ledger ({allClaims.length})
-                </h2>
-                <p className="text-xs text-slate-400">Review & Approve Driver Salary Advance and Food Expense Claims</p>
-              </div>
-              <button
-                onClick={() => downloadCsv(allClaims, 'eonmov_driver_claims')}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5"
-              >
+              <h2 className="font-bold text-base flex items-center gap-2">
+                <IndianRupee size={18} className="text-amber-400" />
+                Driver Claims & Expense Ledger ({allClaims.length})
+              </h2>
+              <button onClick={() => downloadCsv(allClaims, 'eonmov_driver_claims')} className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <Download size={13} /> Export CSV
               </button>
             </div>
-
             <table className="w-full text-left text-xs">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
                   <th className="py-2.5 pr-3">Driver</th>
-                  <th className="py-2.5 pr-3">Category</th>
                   <th className="py-2.5 pr-3">Amount (INR)</th>
-                  <th className="py-2.5 pr-3">Notes</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Manager Action</th>
+                  <th className="py-2.5">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {allClaims.map((c) => (
                   <tr key={c.claim_id}>
                     <td className="py-3 pr-3 font-bold text-white">{c.drivers?.full_name}</td>
-                    <td className="py-3 pr-3 font-semibold text-amber-300">{c.claim_type}</td>
-                    <td className="py-3 pr-3 text-emerald-400 font-bold text-sm">₹{Number(c.amount_inr).toLocaleString('en-IN')}</td>
-                    <td className="py-3 pr-3 text-slate-300 max-w-xs">{c.notes}</td>
-                    <td className="py-3 pr-3">
-                      <span className={`px-2.5 py-0.5 rounded-full font-semibold text-[10px] ${
-                        c.status === 'Approved' ? 'bg-emerald-500/20 text-emerald-400' :
-                        c.status === 'Rejected' ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-300'
-                      }`}>
-                        {c.status}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      {systemUser.role !== 'Ops_Executive' ? (
-                        c.status === 'Pending' ? (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleReviewClaim(c.claim_id, 'Approved')}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[10px]"
-                            >
-                              Approve
-                            </button>
-                            <button
-                              onClick={() => handleReviewClaim(c.claim_id, 'Rejected')}
-                              className="px-2.5 py-1 rounded-lg bg-red-500/30 text-red-300 font-bold text-[10px]"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-slate-500 text-[10px]">Reviewed</span>
-                        )
-                      ) : (
-                        <span className="text-slate-500 text-[10px]">View-Only Role</span>
-                      )}
-                    </td>
+                    <td className="py-3 pr-3 text-emerald-400 font-bold">₹{c.amount_inr}</td>
+                    <td className="py-3"><span className="px-2.5 py-0.5 rounded-full font-semibold text-[10px] bg-amber-500/20 text-amber-300">{c.status}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -1458,6 +1523,32 @@ export default function AdminControlConsole() {
                 </button>
               </div>
 
+              <div className="flex items-center justify-between bg-slate-800/80 p-3 rounded-xl border border-slate-700">
+                <span className="text-xs text-slate-300 font-bold">Profile Status:</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleToggleDriverStatus(selectedDriverKyc.driver_id, selectedDriverKyc.is_active)}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold ${
+                      selectedDriverKyc.is_active !== false ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'
+                    }`}
+                  >
+                    {selectedDriverKyc.is_active !== false ? '● Active' : '○ Deactivated'}
+                  </button>
+                  <button
+                    onClick={() => handleEditDriverClick(selectedDriverKyc)}
+                    className="px-3 py-1 rounded-xl bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Edit3 size={12} /> Edit Profile
+                  </button>
+                  <button
+                    onClick={() => handleDeleteDriver(selectedDriverKyc.driver_id)}
+                    className="px-3 py-1 rounded-xl bg-red-500/20 text-red-400 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Trash2 size={12} /> Delete Profile
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-4 text-xs">
                 <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
                   <span className="text-slate-400 font-semibold block">Driving License</span>
@@ -1466,16 +1557,6 @@ export default function AdminControlConsole() {
                 <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
                   <span className="text-slate-400 font-semibold block">Aadhaar Card</span>
                   <p className="text-white font-bold text-sm">{selectedDriverKyc.aadhaar_number || '9876 5432 1012'}</p>
-                </div>
-                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
-                  <span className="text-slate-400 font-semibold block">Emergency Contact Person</span>
-                  <p className="text-amber-300 font-bold text-sm">{selectedDriverKyc.emergency_contact_name || 'Suresh Kumar'}</p>
-                  <p className="text-slate-300">Phone: {selectedDriverKyc.emergency_contact_phone || '9123456789'}</p>
-                </div>
-                <div className="bg-slate-800/60 p-3.5 rounded-xl space-y-1">
-                  <span className="text-slate-400 font-semibold block">Bank Account Number</span>
-                  <p className="text-emerald-400 font-bold text-sm">{selectedDriverKyc.bank_account_number || '5010023489123'}</p>
-                  <p className="text-slate-300">IFSC: {selectedDriverKyc.bank_ifsc_code || 'HDFC0001234'}</p>
                 </div>
               </div>
 

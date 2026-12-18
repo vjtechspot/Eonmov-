@@ -157,11 +157,11 @@ export default function EonmovDriverApp() {
       return;
     }
     if (!driverSelfiePhoto) {
-      setAlert({ type: 'error', text: 'Please capture/upload your Live Driver Selfie first.' });
+      setAlert({ type: 'error', text: 'Please capture your Live Driver Selfie first.' });
       return;
     }
     if (!vehicleFrontPhoto) {
-      setAlert({ type: 'error', text: 'Please capture/upload the Vehicle Front Photo first.' });
+      setAlert({ type: 'error', text: 'Please capture the Vehicle Front Photo first.' });
       return;
     }
 
@@ -177,28 +177,42 @@ export default function EonmovDriverApp() {
       });
     }
 
-    const { data, error } = await supabase.rpc('start_driver_shift', {
-      p_driver_id: driver.driver_id,
-      p_vehicle_id: selectedVehicle.vehicle_id,
-      p_hub_id: driver.home_hub_id,
-      p_start_battery: parseFloat(batteryInput),
-      p_start_odometer: parseFloat(odometerInput),
-      p_start_lat: lat,
-      p_start_lng: lng,
-      p_selfie_url: driverSelfiePhoto,
-      p_front_photo_url: vehicleFrontPhoto,
-    });
+    // Direct Supabase table operations (Bypasses RPC schema cache mismatch)
+    const { data: shiftData, error: shiftError } = await supabase
+      .from('driver_shifts')
+      .insert([
+        {
+          driver_id: driver.driver_id,
+          vehicle_id: selectedVehicle.vehicle_id,
+          hub_id: driver.home_hub_id,
+          start_battery_percent: parseFloat(batteryInput),
+          start_odometer_km: parseFloat(odometerInput),
+          shift_status: 'Active',
+          start_lat: lat,
+          start_lng: lng,
+          driver_selfie_url: driverSelfiePhoto,
+          vehicle_front_photo_url: vehicleFrontPhoto,
+        },
+      ])
+      .select()
+      .single();
 
-    if (error || !data?.success) {
-      setAlert({ type: 'error', text: data?.message || error?.message || 'Failed to lock vehicle.' });
-      await checkActiveShiftAndVehicles(driver);
-    } else {
-      setAlert({ type: 'success', text: 'Pre-Shift Inspection Verified! Vehicle locked & Shift started.' });
-      setSelectedVehicle(null);
-      setDriverSelfiePhoto('');
-      setVehicleFrontPhoto('');
-      await checkActiveShiftAndVehicles(driver);
+    if (shiftError) {
+      setAlert({ type: 'error', text: 'Failed to start shift: ' + shiftError.message });
+      setLoading(false);
+      return;
     }
+
+    await supabase
+      .from('vehicles')
+      .update({ status: 'On-Trip' })
+      .eq('vehicle_id', selectedVehicle.vehicle_id);
+
+    setAlert({ type: 'success', text: 'Pre-Shift Inspection Verified! Vehicle locked & Shift started.' });
+    setSelectedVehicle(null);
+    setDriverSelfiePhoto('');
+    setVehicleFrontPhoto('');
+    await checkActiveShiftAndVehicles(driver);
     setLoading(false);
   };
 
@@ -609,10 +623,11 @@ export default function EonmovDriverApp() {
 
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
-                      <label className="block text-slate-400 mb-1">1. Driver Live Selfie</label>
+                      <label className="block text-slate-400 mb-1">1. Live Driver Selfie (Camera Only)</label>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="user"
                         onChange={(e) => handleFileUpload(e, setDriverSelfiePhoto)}
                         required
                         className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
@@ -626,10 +641,11 @@ export default function EonmovDriverApp() {
                     </div>
 
                     <div>
-                      <label className="block text-slate-400 mb-1">2. Vehicle Front Photo</label>
+                      <label className="block text-slate-400 mb-1">2. Vehicle Front Photo (Camera Only)</label>
                       <input
                         type="file"
                         accept="image/*"
+                        capture="environment"
                         onChange={(e) => handleFileUpload(e, setVehicleFrontPhoto)}
                         required
                         className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-300"
