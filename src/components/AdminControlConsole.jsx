@@ -191,7 +191,7 @@ export default function AdminControlConsole() {
         supabase.from('trips').select('*, clients(company_name), vehicles(registration_number), drivers(full_name)').order('dispatched_at', { ascending: false }).limit(20),
         supabase.from('hubs').select('*').eq('is_active', true),
         supabase.from('clients').select('*').eq('status', 'Active'),
-        supabase.from('drivers').select('*').order('created_at', { ascending: false }),
+        supabase.from('drivers').select('*, hubs(city, hub_name)').order('employee_code', { ascending: true }),
         supabase.from('vehicle_telemetry').select('*').order('recorded_at', { ascending: false }).limit(100),
         supabase.from('driver_claims').select('*, drivers(full_name, employee_code, phone_number)').order('created_at', { ascending: false }),
       ]);
@@ -647,6 +647,9 @@ export default function AdminControlConsole() {
   const totalRevenue = deliveredTrips.reduce((sum, t) => sum + Number(t.trip_revenue_inr || 0), 0);
   const totalCo2Saved = deliveredTrips.reduce((sum, t) => sum + Number(t.co2_saved_kg || 0), 0);
   const onTripCount = vehicles.filter((v) => v.status === 'On-Trip').length;
+
+  const activeDriverCount = drivers.filter((d) => activeShifts.some((s) => s.driver_id === d.driver_id)).length;
+  const idleDriverCount = drivers.filter((d) => d.is_active !== false && !activeShifts.some((s) => s.driver_id === d.driver_id)).length;
 
   if (!systemUser) {
     return (
@@ -1470,6 +1473,8 @@ export default function AdminControlConsole() {
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
             <h2 className="text-xl font-extrabold tracking-wide">Operational Overview Dashboard</h2>
+
+            {/* Row 1: Fleet & Trip Operations KPIs */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div
                 onClick={() => setActiveTab('fleet')}
@@ -1531,6 +1536,57 @@ export default function AdminControlConsole() {
                   <span>Tailpipe CO2 Saved</span>
                   <ChevronRight size={14} />
                 </p>
+              </div>
+            </div>
+
+            {/* Row 2: Driver Workforce Operations KPIs */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Driver Workforce Operations & Duty Status</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div
+                  onClick={() => setActiveTab('drivers')}
+                  className="bg-slate-900 border border-slate-800 hover:border-cyan-500/60 cursor-pointer rounded-2xl p-4 transition group"
+                >
+                  <div className="flex items-center justify-between text-slate-400 text-xs">
+                    <span>Total Registered Drivers</span>
+                    <UserCheck size={18} className="text-cyan-400 group-hover:scale-110 transition" />
+                  </div>
+                  <p className="text-3xl font-bold mt-2 text-cyan-300">{drivers.length}</p>
+                  <p className="text-xs text-slate-400 mt-2 flex items-center justify-between">
+                    <span>KYC Onboarded Roster</span>
+                    <ChevronRight size={14} />
+                  </p>
+                </div>
+
+                <div
+                  onClick={() => setActiveTab('attendance')}
+                  className="bg-slate-900 border border-slate-800 hover:border-emerald-500/60 cursor-pointer rounded-2xl p-4 transition group"
+                >
+                  <div className="flex items-center justify-between text-slate-400 text-xs">
+                    <span>Active On-Duty Drivers</span>
+                    <Clock size={18} className="text-emerald-400 group-hover:scale-110 transition" />
+                  </div>
+                  <p className="text-3xl font-bold mt-2 text-emerald-400">{activeDriverCount}</p>
+                  <p className="text-xs text-emerald-400 mt-2 flex items-center justify-between">
+                    <span>Clocked-In Shift Operations</span>
+                    <ChevronRight size={14} />
+                  </p>
+                </div>
+
+                <div
+                  onClick={() => setActiveTab('drivers')}
+                  className="bg-slate-900 border border-slate-800 hover:border-amber-500/60 cursor-pointer rounded-2xl p-4 transition group"
+                >
+                  <div className="flex items-center justify-between text-slate-400 text-xs">
+                    <span>Idle / Standby Drivers</span>
+                    <ShieldCheck size={18} className="text-amber-400 group-hover:scale-110 transition" />
+                  </div>
+                  <p className="text-3xl font-bold mt-2 text-amber-300">{idleDriverCount}</p>
+                  <p className="text-xs text-amber-400 mt-2 flex items-center justify-between">
+                    <span>Ready for Dispatch Allocation</span>
+                    <ChevronRight size={14} />
+                  </p>
+                </div>
               </div>
             </div>
           </div>
